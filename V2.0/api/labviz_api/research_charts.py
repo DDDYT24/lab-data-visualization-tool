@@ -359,6 +359,10 @@ def default_summary(
     return layer.default_summary if fewest >= SD_MINIMUM else "mean"
 
 
+#: More points than this hide the shape that is drawn of them.
+COVERING_POINTS = 5_000
+
+
 def new_chart_spec(prepared: dict[str, Any], spec: ScientificChartSpec) -> ScientificChartSpec:
     """The spec of a chart made now: what it leaves open gets today's defaults, written into it.
 
@@ -396,11 +400,14 @@ def new_chart_spec(prepared: dict[str, Any], spec: ScientificChartSpec) -> Scien
         # A fitted curve is the line; a second one would run beside it.
         "join_means": spec.fit is None,
     }
+    layer = LAYERS[spec.kind]
+    if "show_points" in layer.options and layer.x_axis != "numeric":
+        defaults["show_points"] = len(observations) <= COVERING_POINTS
     # The value column of a typed table is made by LabViz, so its name says nothing.
     steps = prepared.get("plan", {}).get("steps", [])
     if any(step["kind"] == "table_to_long" for step in steps):
         # The name of the one series over a measured x says what the y axis holds.
-        numeric = LAYERS[spec.kind].x_axis == "numeric"
+        numeric = layer.x_axis == "numeric"
         series = {item["group"] for item in observations} if numeric else set()
         name = series.pop() if len(series) == 1 else None
         defaults["value_title"] = name if name and len(name) <= MAX_VALUE_TITLE else ""

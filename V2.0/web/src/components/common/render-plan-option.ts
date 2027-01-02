@@ -21,9 +21,10 @@ export const planHeight = (lines: number) => PLAN_HEIGHT - Math.max(0, Math.min(
 const POINT_PIXELS_PER_SIZE = 2;
 const LABEL_PIXELS = 8;
 const LONG_AXIS_TICKS = 4;
-// Two dashes; ECharts has no built-in dashed legend icon.
+// A short line, or two dashes, as the export draws them; ECharts has no such legend icons.
+const LINE_LEGEND_ICON = "path://M0 0h16v2H0z";
 const DASHED_LEGEND_ICON = "path://M0 0h6v2H0zM10 0h6v2h-6z";
-const LEGEND_ICONS = { line: "roundRect", marker: "circle", dashed: DASHED_LEGEND_ICON };
+const LEGEND_ICONS = { line: LINE_LEGEND_ICON, marker: LINE_LEGEND_ICON, dashed: DASHED_LEGEND_ICON };
 const ERRORBAR_CAP_PIXELS = 1.5;
 // Annotation sizes are in points, as the export draws them.
 const NOTE = geometryContract.annotation;

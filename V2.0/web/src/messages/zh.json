@@ -681,6 +681,7 @@
     "deletedNotice": "已删除“{title}”。",
     "undoDelete": "撤销",
     "deletedProjects": "最近删除",
+    "deletedCount": "最近删除（{count}）",
     "deletedUnavailable": "无法载入最近删除的项目。",
     "deletedDaysLeft": "还剩 {days} 天",
     "restore": "恢复",

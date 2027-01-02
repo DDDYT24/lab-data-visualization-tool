@@ -82,11 +82,18 @@ it("shows how the groups correlate where there are too many rows for a map of me
   expect(chartChoices({ ...heat, cells: "mean" }, rows(101), "en").spec?.heat).toEqual({ show: "mean" });
 });
 
+it("leaves the points to the server until they are shown or hidden by hand", () => {
+  const asked = (settings: Partial<ChartSettings>) => chartChoices({ ...newChartSettings(), ...settings }, { mapping: {}, groups: [], levels: [] }, "en").spec!;
+  expect(asked({ kind: "violin" })).not.toHaveProperty("showPoints");
+  for (const points of [true, false]) expect(asked({ kind: "violin", points }).showPoints).toBe(points);
+  expect(asked({ kind: "bar_points" }).showPoints).toBe(true);
+});
+
 it("goes on from a saved chart: its settings ask for the same chart again", () => {
   const data = { mapping: { group: "arm", experimentalUnit: "mouse", factorB: "day" }, groups: ["Control", "Drug"], levels: ["1", "7"] };
   const chosen: ChartSettings = {
     ...newChartSettings(), kind: "bar_points", title: "Weights", seed: "mine", summary: "mean_sem", summaryUnit: "sample",
-    groupOrder: ["Drug"], normalise: { control: "Control", scale: "percent" }, pointRendering: "vector",
+    groupOrder: ["Drug"], normalise: { control: "Control", scale: "percent" }, pointRendering: "vector", points: true,
     conditions: { groups: ["Control", "Drug"], rows: [{ label: "LPS", groups: ["Drug"] }] },
   };
   const { spec } = chartChoices(chosen, data, "en");

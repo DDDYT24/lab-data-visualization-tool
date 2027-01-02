@@ -22,6 +22,7 @@ from labviz_api.main import create_app
 from labviz_api.refusals import PreparationError
 from labviz_api.render_plan import build_research_plan
 from labviz_api.research_charts import (
+    COVERING_POINTS,
     ScientificChartSpec,
     compute_chart,
     new_chart_spec,
@@ -73,6 +74,19 @@ def tumour() -> bytes:
 
 
 TUMOUR = {"value": "volume", "group": "treatment", "sample": "mouse", "experimentalUnit": "mouse"}
+
+
+def test_points_that_would_cover_a_shape_are_left_out_of_a_new_chart() -> None:
+    def shown(count: int, kind: str = "violin", **spec: Any) -> bool:
+        rows = "".join(f"{i % 97},{'ab'[i % 2]},{i}\n" for i in range(count))
+        mapping = {"value": "v", "group": "g"} | ({"x": "x"} if kind == "xy" else {})
+        data = prepared(f"v,g,x\n{rows}".encode(), mapping)
+        return new_chart_spec(data, ScientificChartSpec(kind=kind, **spec)).show_points
+
+    assert [shown(count) for count in (COVERING_POINTS, COVERING_POINTS + 1)] == [True, False]
+    assert shown(COVERING_POINTS + 1, show_points=True)
+    # Without its points nothing would be left of these.
+    assert shown(COVERING_POINTS + 1, "xy") and shown(COVERING_POINTS + 1, "box_points")
 
 
 def test_a_new_chart_follows_the_table_or_the_order_it_is_given() -> None:

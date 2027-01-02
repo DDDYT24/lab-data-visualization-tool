@@ -33,7 +33,7 @@ describe("the numbers as text", () => {
     expect(formatNumber(-3.612345)).toBe("−3.612");
     expect(formatNumber(13.6)).toBe("13.6");
     expect(formatP(0.003142)).toBe("= 0.0031");
-    expect(formatP(0.0699)).toBe("= 0.070");
+    expect(formatP(0.0699)).toBe("= 0.0699");
     expect(formatP(0.00004)).toBe("< 0.0001");
   });
 });

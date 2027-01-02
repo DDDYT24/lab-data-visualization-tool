@@ -681,6 +681,7 @@
     "deletedNotice": "“{title}” was deleted.",
     "undoDelete": "Undo",
     "deletedProjects": "Recently deleted",
+    "deletedCount": "Recently deleted ({count})",
     "deletedUnavailable": "The recently deleted projects could not be loaded.",
     "deletedDaysLeft": "{days, plural, one {# day left} other {# days left}}",
     "restore": "Restore",

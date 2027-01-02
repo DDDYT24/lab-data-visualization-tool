@@ -91,8 +91,8 @@ type Later = "levelOrder" | "groupOrder" | "palette" | "comparisonOrder" | "valu
  * What a new chart is asked for: the server gives what is left out today's default. Null keeps
  * what a chart means that was saved before the field existed.
  */
-export type NewChartSpec = Omit<ScientificChartSpec, "summary" | "summaryUnit" | Later>
-  & Partial<Pick<ScientificChartSpec, "summary" | "summaryUnit">> & { [Field in Later]?: ScientificChartSpec[Field] | null };
+export type NewChartSpec = Omit<ScientificChartSpec, "summary" | "summaryUnit" | "showPoints" | Later>
+  & Partial<Pick<ScientificChartSpec, "summary" | "summaryUnit" | "showPoints">> & { [Field in Later]?: ScientificChartSpec[Field] | null };
 
 // The paged chart response omits these fields. Read them from the frozen JSON
 // artifact only when the user opens the results.

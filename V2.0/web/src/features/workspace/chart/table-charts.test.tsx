@@ -211,7 +211,9 @@ it("requests each chart style and direction from the server as soon as it is cho
   // The report arrives in a later task than the plan.
   await act(async () => { await new Promise((done) => setTimeout(done, 20)); });
   expect(inspect).toHaveBeenCalledWith("project-counts", { cells, locale: "en", style: "stacked" }, expect.any(AbortSignal));
-  expect(container.textContent).toContain(en.figurePreflight.clean);
+  // It comes after the downloads are there, so it stands below them.
+  const text = container.textContent!;
+  expect(text.indexOf(en.figurePreflight.clean)).toBeGreaterThan(text.lastIndexOf("PNG"));
   await act(async () => button("Use in a figure").click());
   expect(capture).toHaveBeenCalledExactlyOnceWith("project-counts", { cells, locale: "en", style: "stacked" });
   expect(captured).toHaveBeenCalledOnce();

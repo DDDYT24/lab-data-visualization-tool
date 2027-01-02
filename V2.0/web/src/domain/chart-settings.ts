@@ -20,7 +20,7 @@ export type ChartSettings = {
   pointRendering: "auto" | "vector" | "raster"; kind: ScientificChartSpec["kind"]; title: string; seed: string;
   /** Null leaves the choice to the server, which knows what the data declare. */
   summary: ScientificChartSpec["summary"] | null; summaryUnit: ScientificChartSpec["summaryUnit"] | null; first: string; second: string;
-  bandwidth: string; scale: ScientificChartSpec["densityScale"]; points: boolean; test: TestSpec | null; mu: MuInput;
+  bandwidth: string; scale: ScientificChartSpec["densityScale"]; points: boolean | null; test: TestSpec | null; mu: MuInput;
   normalise: Normalise | null; fitModel: FitModel | null; compareEc50: boolean; fitBand: FitBand | null; fitEquation: boolean; fitWeights: boolean;
   /** Null leaves it to the server: joined, but not beside a fitted curve. */
   joinMeans: boolean | null; showFitParameters: boolean | null;
@@ -48,7 +48,7 @@ export type ChartSettings = {
 export const newChartSettings = (): ChartSettings => ({
   pointRendering: "auto", kind: layerKinds[0]!, title: "", seed: geometryContract.jitter.defaultSeed,
   summary: null, summaryUnit: null, first: "before", second: "after", bandwidth: "", scale: "equal_width",
-  points: true, test: null, mu: { text: null, cleared: false }, normalise: null, fitModel: null, compareEc50: false, fitBand: null, fitEquation: false, fitWeights: false, joinMeans: null,
+  points: null, test: null, mu: { text: null, cleared: false }, normalise: null, fitModel: null, compareEc50: false, fitBand: null, fitEquation: false, fitWeights: false, joinMeans: null,
   showFitParameters: null, aucEnabled: false, groupOrder: [], levelOrder: [], conditions: { groups: [], rows: [] },
   valueTitle: null, styles: [], marks: null, countLabels: null, orientation: null, legendPlace: null, lineScale: null, markerScale: null, peakFit: defaultPeakFit, barWidth: "", barHeight: "count", curveStep: "", curvePeaks: false, cells: null, control: null, base: null,
 });
@@ -207,7 +207,7 @@ export function chartChoices(settings: ChartSettings, { mapping, groups, levels,
   const joinsMeans = settings.joinMeans ?? !fit;
   const canEnableAuc = !chosenTest || (chosenTest.unit === "experimental_unit" && methodsFor(kind, mapping, true).includes(chosenTest.method));
   const auc = takes("auc") && aucEnabled && canEnableAuc;
-  const emptyXY = numericX && takes("showPoints") && !points && chosenSummary === "none" && !fit && chosenTest?.method !== "pearson";
+  const emptyXY = numericX && takes("showPoints") && points === false && chosenSummary === "none" && !fit && chosenTest?.method !== "pearson";
   const cells = settings.cells ?? (groups.length > 1 && levels.length > layer.limits.maximumRows! ? "pearson" : "mean");
   const missingRoles = layer.roles.some((key) => !mapping?.[key]);
   const from = settings.base?.spec;
@@ -243,7 +243,8 @@ export function chartChoices(settings: ChartSettings, { mapping, groups, levels,
     schemaVersion: 1, kind, title: settings.title, locale: language,
     jitterSeed: numericX || noPoints ? geometryContract.jitter.defaultSeed : seed,
     jitterWidth: from?.jitterWidth ?? geometryContract.jitter.defaultWidth,
-    showPoints: takes("showPoints") ? points : !noPoints,
+    // Left open, the server hides what would only cover the shape of its groups.
+    ...(!takes("showPoints") ? { showPoints: !noPoints } : points !== null && { showPoints: points }),
     ...(!takes("summary") ? { summary: "none" as const } : chosenSummary && { summary: chosenSummary }),
     ...(summaryUnit && { summaryUnit }),
     pairTimes: takes("pairTimes") ? pairTimes : [],

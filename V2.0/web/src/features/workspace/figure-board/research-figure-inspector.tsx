@@ -106,7 +106,7 @@ export function ResearchFigureInspector({ projectId, boardId, active: visible = 
     {panelView && !!planned.length && <ResearchFigurePanels boardId={boardId} font={font} labels={planned} onSelect={selectPanelRow}
       projectId={projectId} selected={selection.row ? [selection.row] : []} />}
     <Box sx={{ overflowX: "auto", maxWidth: "100%", display: panelView && planned.length ? "none" : undefined }}>
-    <Box sx={{ position: "relative", width: "100%", minWidth: enlarged ? 1000 : undefined, maxWidth: !enlarged ? "calc(max(300px, 100dvh - 560px) * 1.272727)" : undefined, mx: "auto", bgcolor: "white" }}>
+    <Box sx={{ position: "relative", width: "100%", minWidth: enlarged ? 1000 : undefined, maxWidth: !enlarged ? "calc(max(300px, 100dvh - 300px) * 1.272727)" : undefined, mx: "auto", bgcolor: "white" }}>
       <Box component="img" alt={t("Saved composed figure", "已保存组合图")} src={visible ? researchFigureApi.artifact(projectId, boardId, "png", false, !enlarged) : undefined} sx={{ width: "100%", display: "block" }} />
       <svg viewBox="0 0 1000 1000" preserveAspectRatio="none" aria-label={t("Figure selection overlay", "组合图选择层")}
         onClick={(event) => {
@@ -126,13 +126,14 @@ export function ResearchFigureInspector({ projectId, boardId, active: visible = 
       </svg>
     </Box>
     </Box>
-    {downloadsEnabled && preflight.isSuccess && <FigurePreflightPanel report={preflight.data} />}
     <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: "wrap" }}>
       {downloadsEnabled && <TiffDownload key={boardId} filename={`figure-${boardId}.tiff`} load={dpi => researchFigureApi.tiff(projectId, boardId, dpi)} />}
       {downloadsEnabled && <DesktopPdfPreview href={researchFigureApi.artifact(projectId, boardId, "pdf", false)} />}
       {downloadsEnabled && ["svg", "png", "pdf"].map((format) => <Button key={format} component="a" href={researchFigureApi.artifact(projectId, boardId, format, true)}>{t("Download figure", "下载组合图")} {format.toUpperCase()}</Button>)}
       <Button onClick={() => choose({})}>{t("Clear highlight", "清除高亮")}</Button>
     </Stack>
+    {/* Its answer comes later: above the downloads it would push them away. */}
+    {downloadsEnabled && preflight.isSuccess && <FigurePreflightPanel report={preflight.data} />}
     <Typography role="status" aria-label={t("Selected input summary", "所选输入摘要")}>{loading ? t("Loading…", "加载中…") : `${t("Selected inputs", "所选输入")}: ${view?.selectedInputs ?? 0} · ${t("Matching panel rows", "匹配面板数据行")}: ${view?.totalRows ?? 0}`}</Typography>
     <Accordion expanded={detailsOpen} onChange={(_, expanded) => setDetailsOpen(expanded)} disableGutters
       sx={{ minWidth: 0 }} data-testid="figure-source-dock">

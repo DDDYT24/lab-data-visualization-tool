@@ -55,7 +55,7 @@ import { LabVizApiError, labvizApi } from "@/lib/api/labviz-api";
 import { projectHref } from "@/lib/research-navigation";
 import { useRefusalText } from "@/lib/use-refusal-text";
 import { formatBytes } from "@/lib/format-bytes";
-import { DeletedProjects, useRestoreProject } from "./deleted-projects";
+import { DeletedProjects, DeletedProjectsLink, useRestoreProject } from "./deleted-projects";
 
 export function HistoryScreen() {
   const locale = useLocale();
@@ -271,6 +271,7 @@ export function HistoryScreen() {
           <IconButton aria-label={zh ? "列表视图" : "List view"} aria-pressed={listView} onClick={() => setListView(true)}><ViewListRoundedIcon /></IconButton>
           <IconButton aria-label={zh ? "网格视图" : "Grid view"} aria-pressed={!listView} onClick={() => setListView(false)}><GridViewRoundedIcon /></IconButton>
         </Stack>
+        <DeletedProjectsLink />
         {(search || chartType !== "all" || updatedWithin !== "all") && (
           <Chip
             label={t("clearFilters")}

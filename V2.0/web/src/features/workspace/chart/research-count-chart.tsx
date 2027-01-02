@@ -129,8 +129,6 @@ export function ResearchCountChart({ projectId, cells, struck, disabled, fisher,
         {analysis.lowExpectedCounts && <Alert severity="warning" role="status">{analysis.minExpectedCount === undefined
           ? t("countLowExpected") : t("countLowExpectedMinimum", { minimum: formatNumber(analysis.minExpectedCount) })}</Alert>}
       </>}
-      <ChartPreflight queryKey={[projectId, drawn.chart.plan.planHash]}
-        load={(signal) => researchApi.tableChartPreflight(projectId, drawn.input, signal)} />
       <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: "wrap" }}>
         <Button variant="outlined" disabled={locked || !shown || captured === drawn.chart.plan.planHash}
           onClick={() => void capture(drawn.input, drawn.chart.plan.planHash)}>
@@ -139,6 +137,9 @@ export function ResearchCountChart({ projectId, cells, struck, disabled, fisher,
         {formats.map((format) => <Button key={format} disabled={locked || !shown} onClick={() => void download(drawn.input, format)}>
           {t("countDownload", { format: format.toUpperCase() })}</Button>)}
       </Stack>
+      {/* Its answer comes later: above the downloads it would push them away. */}
+      <ChartPreflight queryKey={[projectId, drawn.chart.plan.planHash]}
+        load={(signal) => researchApi.tableChartPreflight(projectId, drawn.input, signal)} />
     </Stack>}
   </Stack>;
 }

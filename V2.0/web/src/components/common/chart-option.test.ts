@@ -44,7 +44,7 @@ describe("classic chart option", () => {
     const option = buildChartOption({ analysis: analysisOf(planned), spec: spec("line") }) as Option;
     expect(option.series[0]).toMatchObject({ type: "line", data: [[0, 1], [1, 3], [2, 2]] });
     expect(option.tooltip.trigger).toBe("axis");
-    expect(option.legend.data).toEqual([{ name: "A", icon: "roundRect" }]);
+    expect(option.legend.data).toEqual([{ name: "A", icon: expect.stringMatching(/^path:/) }]);
     expect(option.dataZoom).toEqual([]);
     expect(option.title.text).toBe(defaultChartSpec.title);
   });

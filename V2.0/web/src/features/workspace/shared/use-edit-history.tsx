@@ -102,16 +102,19 @@ export function EditHistoryButtons({ history, disabled, compact = false }: { his
     const label = history.can[direction] ? history.stack[direction].at(-1)!.label : undefined;
     return label ? t(`${direction}Step`, { step: t(`step.${label.key}` as "undo", { on: label.on ?? "" }) }) : t(direction);
   };
+  // Pressed, a button names the next step at once; its tip would read as the step just taken.
+  const [pressed, setPressed] = useState(false);
+  const press = (direction: "undo" | "redo") => ({ title: pressed ? undefined : name(direction), disabled: disabled || !history.can[direction],
+    onClick: () => { setPressed(true); history[direction](); } });
   // One line each however long the names are: what lies below must not move with each step.
   const icons = { undo: <UndoRoundedIcon />, redo: <RedoRoundedIcon /> };
-  const button = (direction: "undo" | "redo") => compact ? <IconButton title={name(direction)} aria-label={name(direction)}
-    disabled={disabled || !history.can[direction]} onClick={history[direction]}>{icons[direction]}</IconButton>
-    : <Button startIcon={icons[direction]} title={name(direction)}
-    disabled={disabled || !history.can[direction]} onClick={history[direction]} sx={{ minWidth: 0, maxWidth: "100%" }}>
+  const button = (direction: "undo" | "redo") => compact ? <IconButton {...press(direction)} aria-label={name(direction)}>{icons[direction]}</IconButton>
+    : <Button startIcon={icons[direction]} {...press(direction)} sx={{ minWidth: 0, maxWidth: "100%" }}>
     <Box component="span" sx={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{name(direction)}</Box>
   </Button>;
   return <Stack direction="row" useFlexGap sx={{ flexWrap: "wrap", gap: 1, alignItems: "center", minWidth: 0 }}>
-    <Stack direction={{ xs: compact ? "row" : "column", sm: "row" }} useFlexGap sx={{ gap: { xs: 0, sm: 1 }, minWidth: 0, alignItems: "flex-start" }}>{button("undo")}{button("redo")}</Stack>
+    <Stack direction={{ xs: compact ? "row" : "column", sm: "row" }} useFlexGap sx={{ gap: { xs: 0, sm: 1 }, minWidth: 0, alignItems: "flex-start" }}
+      onMouseLeave={() => setPressed(false)} onBlur={() => setPressed(false)}>{button("undo")}{button("redo")}</Stack>
     {history.restarted && <Typography variant="caption" role="status">{t("restarted")}</Typography>}
   </Stack>;
 }

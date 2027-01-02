@@ -42,7 +42,7 @@ it("shows the API's numbers and leaves out a change it did not give", async () =
   expect(alerts[0]).toContain("The test changed from");
   expect(cells[0]).toEqual(["n · Control", "8", "7", "−1"]);
   expect(cells[1]).toEqual(["F · Repeated factor", "12.5", "11", "—"]);
-  expect(cells[2]).toEqual(["Adjusted P · Control − Diet · 30", "0.040", "< 0.0001", "—"]);
+  expect(cells[2]).toEqual(["Adjusted P · Control − Diet · 30", "0.0400", "< 0.0001", "—"]);
   expect(cells[3]!.slice(1)).toEqual(["—", "5 (4 to 6)", "—"]);
   expect(cells[4]).toEqual(["EC50 · Control", "1", "1.25 (1 to ∞)", "+0.25"]);
   expect(text).not.toContain("too long");

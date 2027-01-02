@@ -894,8 +894,8 @@ describe("the figure on the screen and what is saved", () => {
     expect(line().textContent).toContain("Computing…");
     expect(line().textContent).not.toContain("p =");
     await act(async () => answers[2]!({ chart: { analysis: analysis(0.4567) } }));
-    expect(line().textContent).toContain("p = 0.46");
-    expect(results().textContent).toContain("0.46");
+    expect(line().textContent).toContain("p = 0.4567");
+    expect(results().textContent).toContain("0.4567");
     expect(results().textContent).not.toContain("0.012");
     expect(getComputedStyle(results().parentElement!).visibility).toBe("visible");
     expect(container.textContent).not.toContain("Computing…");

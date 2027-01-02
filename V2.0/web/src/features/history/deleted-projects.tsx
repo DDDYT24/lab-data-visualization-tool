@@ -1,5 +1,6 @@
 "use client";
 
+import DeleteOutlineRoundedIcon from "@mui/icons-material/DeleteOutlineRounded";
 import { Alert, Box, Button, Dialog, DialogActions, DialogContent, DialogContentText, DialogTitle, Stack, Typography } from "@mui/material";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
@@ -10,6 +11,8 @@ import type { ProjectSummary } from "@/domain/api-contract";
 import { labvizApi } from "@/lib/api/labviz-api";
 import { forgetHandoff, takeBackHandoff } from "@/lib/handoff";
 import { useRefusalText } from "@/lib/use-refusal-text";
+
+const SECTION = "deleted-projects";
 
 /** Takes a deleted project back, and brings both lists up to date. */
 export function useRestoreProject() {
@@ -23,14 +26,27 @@ export function useRestoreProject() {
   });
 }
 
+const useDeletedProjects = () => useQuery({
+  queryKey: ["deleted-projects"], queryFn: ({ signal }) => labvizApi.listDeletedProjects(signal), refetchOnMount: "always",
+});
+
+/** Leads from the top of the list to the deleted projects below it. */
+export function DeletedProjectsLink() {
+  const t = useTranslations("history");
+  const count = useDeletedProjects().data?.projects.length;
+  return count ? <Button size="small" color="inherit" startIcon={<DeleteOutlineRoundedIcon />} onClick={() => {
+    const section = document.getElementById(SECTION)!;
+    section.focus({ preventScroll: true });
+    section.scrollIntoView({ block: "start", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+  }}>{t("deletedCount", { count })}</Button> : null;
+}
+
 /** The projects that can still be restored; nothing where there is none. */
 export function DeletedProjects() {
   const t = useTranslations("history");
   const refusalText = useRefusalText();
   const client = useQueryClient();
-  const { data, dataUpdatedAt, error, refetch } = useQuery({
-    queryKey: ["deleted-projects"], queryFn: ({ signal }) => labvizApi.listDeletedProjects(signal), refetchOnMount: "always",
-  });
+  const { data, dataUpdatedAt, error, refetch } = useDeletedProjects();
   const restore = useRestoreProject();
   const [removing, setRemoving] = useState<ProjectSummary | null>(null);
   const remove = useMutation({
@@ -45,7 +61,7 @@ export function DeletedProjects() {
   if (error) return <Alert severity="warning" action={<Button color="inherit" size="small" onClick={() => void refetch()}>{t("retry")}</Button>}>{t("deletedUnavailable")}</Alert>;
   if (!data?.projects.length) return null;
   const daysLeft = (project: ProjectSummary) => Math.max(1, Math.ceil((new Date(project.purgeAfter!).getTime() - dataUpdatedAt) / 86_400_000));
-  return <Box component="section" aria-labelledby="deleted-title" data-testid="deleted-projects">
+  return <Box component="section" id={SECTION} tabIndex={-1} aria-labelledby="deleted-title" data-testid="deleted-projects" sx={{ outline: "none", scrollMarginTop: 80 }}>
     <Typography component="h2" id="deleted-title" sx={{ fontSize: 18, fontWeight: 700, mb: 1 }}>{t("deletedProjects")}</Typography>
     {restore.isError && <Alert severity="error" sx={{ mb: 1 }}>{refusalText(restore.error)}</Alert>}
     <Box component="ul" sx={{ listStyle: "none", m: 0, p: 0, border: 1, borderColor: "divider", borderRadius: "12px", bgcolor: "background.paper", overflow: "hidden" }}>

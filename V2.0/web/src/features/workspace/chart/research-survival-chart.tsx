@@ -138,8 +138,6 @@ export function ResearchSurvivalChart({ projectId, cells, struck, disabled, onCa
           </TableRow>)}</TableBody>
         </Table>
       </TableContainer>}
-      <ChartPreflight queryKey={[projectId, drawn.chart.plan.planHash]}
-        load={(signal) => researchApi.tableChartPreflight(projectId, { ...drawn.input, tableType: "survival" }, signal)} />
       <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: "wrap" }}>
         <Button variant="outlined" disabled={locked || !shown || captured === drawn.chart.plan.planHash}
           onClick={() => void capture(drawn.input, drawn.chart.plan.planHash)}>
@@ -148,6 +146,9 @@ export function ResearchSurvivalChart({ projectId, cells, struck, disabled, onCa
         {formats.map((format) => <Button key={format} disabled={locked || !shown} onClick={() => void download(drawn.input, format)}>
           {t("countDownload", { format: format.toUpperCase() })}</Button>)}
       </Stack>
+      {/* Its answer comes later: above the downloads it would push them away. */}
+      <ChartPreflight queryKey={[projectId, drawn.chart.plan.planHash]}
+        load={(signal) => researchApi.tableChartPreflight(projectId, { ...drawn.input, tableType: "survival" }, signal)} />
     </Stack>}
   </Stack>;
 }

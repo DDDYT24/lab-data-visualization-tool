@@ -14,12 +14,12 @@ export function formatNumber(value: number) {
   return String(Number(value.toPrecision(4))).replace("-", "−");
 }
 
-/** A p-value in a table cell: two significant digits, trailing zeros kept; below 0.0001 its bound. */
+/** A p-value in a table cell: four decimals, as the figure writes it; below 0.0001 its bound. */
 export function formatPValue(p: number) {
-  return p < 0.0001 ? "< 0.0001" : p.toPrecision(2);
+  return p < 0.0001 ? "< 0.0001" : p.toFixed(4);
 }
 
-/** A p-value in running text: "= 0.070" or "< 0.0001". */
+/** A p-value in running text: "= 0.0699" or "< 0.0001". */
 export function formatP(p: number) {
   return p < 0.0001 ? "< 0.0001" : `= ${formatPValue(p)}`;
 }

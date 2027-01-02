@@ -203,9 +203,9 @@ function Overview({ exists, onPart, hovered, onHover, ...props }: Omit<Props, "p
       control={<Checkbox size="small" sx={{ p: 0.5, mr: 0.5 }} checked={choices.chosenSummary !== "none" && choices.joinsMeans}
         // The line runs through the means: with one value per x, through the points.
         onChange={(_, joinMeans) => change(joinMeans ? { joinMeans, ...(choices.chosenSummary === "none" && { summary: "mean" }) }
-          : choices.chosenSummary === "mean" && settings.points ? { summary: "none" } : { joinMeans }, true)} />} />}
+          : choices.chosenSummary === "mean" && settings.points !== false ? { summary: "none" } : { joinMeans }, true)} />} />}
     {choices.takes("showPoints") && <FormControlLabel label={t("showPoints")} sx={{ m: 0 }} slotProps={{ typography: { variant: "body2" } }}
-      control={<Checkbox size="small" sx={{ p: 0.5, mr: 0.5 }} checked={settings.points} onChange={(_, points) => change({ points }, true)} />} />}
+      control={<Checkbox size="small" sx={{ p: 0.5, mr: 0.5 }} checked={settings.points ?? (drawn?.kind === kind ? drawn.showPoints : true)} onChange={(_, points) => change({ points }, true)} />} />}
     {/* The two readings of a pair are no groups to order; the axis says which comes first. */}
     {!choices.takes("peakFit") && data.groups.length > 0 && !(choices.takes("pairTimes") && !data.mapping?.group) && <Box>
       {heading(t("groupsHeading"))}
