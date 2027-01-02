@@ -329,6 +329,9 @@ def test_the_only_numbers_are_the_measurement_though_named_like_an_x(name: str) 
     assert propose_roles(file) == (name, first_chart("groups"), "arm", None)
     file = records(f"{name}|response|arm", lambda i: (i // 5, 5 + i * 1.3, "ab"[i % 2]))
     assert propose_roles(file) == ("response", first_chart("curve"), "arm", name)
+    # Weeks that come again and again were set.
+    file = records("week|arm", lambda i: (i % 5 * 2, "ab"[i % 2]))
+    assert propose_roles(file) == ("week", first_chart("values"), None, None)
 
 
 def test_a_long_file_in_the_order_of_its_groups_still_shows_them() -> None:
