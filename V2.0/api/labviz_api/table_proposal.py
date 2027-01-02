@@ -904,6 +904,9 @@ def propose_roles(rows: list[list[str]]) -> Roles | None:
     measured = [c for c in free if c not in codes and not c.x] or sorted(
         (c for c in free if c.levels > 2), key=lambda column: -column.levels
     )
+    if not measured and len(numeric) == 1 and numeric[0] in xs:
+        # With nothing read at it, a concentration or a temperature is what was measured.
+        measured, xs = numeric, []
     if not measured:
         return Roles(numeric[0].header, first_chart("values")) if len(numeric) == 1 else None
     value = measured[0]

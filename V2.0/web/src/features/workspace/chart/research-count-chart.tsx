@@ -2,12 +2,12 @@
 
 import { ChartPreflight } from "./chart-preflight";
 
-import { Alert, Button, MenuItem, Stack, TextField, Typography } from "@mui/material";
+import { Alert, Button, MenuItem, Stack, TextField } from "@mui/material";
 import { useLocale, useTranslations } from "next-intl";
 import { useState } from "react";
 
 import { RenderPlanChart } from "@/components/common/render-plan-chart";
-import { formatNumber, formatP } from "@/domain/methods-sentence";
+import { formatNumber } from "@/domain/methods-sentence";
 import { countChartStyles, researchApi, type CountChart, type CountChartInput, type CountChartStyle } from "@/lib/api/research-api";
 import { isRefusal } from "@/lib/api/labviz-api";
 import { researchFigureApi } from "@/lib/api/research-figure-api";
@@ -121,14 +121,9 @@ export function ResearchCountChart({ projectId, cells, struck, disabled, fisher,
     {drawn && <Stack spacing={2} aria-busy={!shown} sx={{ opacity: shown ? 1 : 0.5, transition: "opacity 140ms ease", "@media (prefers-reduced-motion: reduce)": { transition: "none" } }}>
       <RenderPlanChart label={t(`countStyles.${drawn.input.style}`)} onSelect={ignoreSelection}
         plan={drawn.chart.plan} selected={noSelection} />
-      {analysis?.method === "fisher_exact" && <Typography variant="body2">{t("countFisherResult", { p: formatP(analysis.p) })}</Typography>}
-      {analysis && analysis.method !== "fisher_exact" && <>
-        <Typography variant="body2">{t("countTest", {
-          df: analysis.df, statistic: formatNumber(analysis.statistic.value), p: formatP(analysis.p),
-        })}{analysis.yatesApplied ? ` ${t("countYates")}` : ""}</Typography>
-        {analysis.lowExpectedCounts && <Alert severity="warning" role="status">{analysis.minExpectedCount === undefined
-          ? t("countLowExpected") : t("countLowExpectedMinimum", { minimum: formatNumber(analysis.minExpectedCount) })}</Alert>}
-      </>}
+      {/* The result of the test is a line of the chart. */}
+      {analysis && analysis.method !== "fisher_exact" && analysis.lowExpectedCounts && <Alert severity="warning" role="status">{analysis.minExpectedCount === undefined
+        ? t("countLowExpected") : t("countLowExpectedMinimum", { minimum: formatNumber(analysis.minExpectedCount) })}</Alert>}
       <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: "wrap" }}>
         <Button variant="outlined" disabled={locked || !shown || captured === drawn.chart.plan.planHash}
           onClick={() => void capture(drawn.input, drawn.chart.plan.planHash)}>

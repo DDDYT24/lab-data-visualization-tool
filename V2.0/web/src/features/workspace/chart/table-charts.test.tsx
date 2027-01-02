@@ -206,8 +206,6 @@ it("requests each chart style and direction from the server as soon as it is cho
   await show(cells);
   await act(async () => button("Preview chart").click());
   expect(makeChart).toHaveBeenLastCalledWith("project-counts", { cells, locale: "en", style: "stacked" });
-  expect(container.textContent).toContain("Pearson χ²(1) = 7.25");
-  expect(container.textContent).toContain("Yates correction applied.");
   // The report arrives in a later task than the plan.
   await act(async () => { await new Promise((done) => setTimeout(done, 20)); });
   expect(inspect).toHaveBeenCalledWith("project-counts", { cells, locale: "en", style: "stacked" }, expect.any(AbortSignal));

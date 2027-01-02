@@ -205,11 +205,16 @@ it("opens a project whose table a later version saved, and goes back and forth p
 it("keeps an applied table and its charts while a count draft is open", async () => {
   const saved = draft([["Control", "Treated"], ["7.25", "8.25"]]);
   const reopen = vi.spyOn(researchApi, "savedTable").mockResolvedValue({ table: saved });
-  await renderWorkspace("en", measured());
+  const view = measured();
+  view.data!.summary.withheldReasons = ["identity"] as never;
+  await renderWorkspace("en", view);
   const grid = () => container.querySelector('[data-testid="research-table-grid"]')?.textContent;
   expect(reopen).toHaveBeenCalledWith("empty-project", "saved-revision");
   expect(grid()).toContain("7.25");
+  expect(container.querySelector('[data-testid="data-finding"]')).not.toBeNull();
   await act(async () => button("Counts").click());
+  // Counts have no summary that could be kept back.
+  expect(container.querySelector('[data-testid="data-finding"]')).toBeNull();
   await paste("Outcome\tFirst\tSecond\nAlive\t2\t3\nDead\t1\t2");
   expect(grid()).toContain("Alive");
   // The place of the figure is the count chart's meanwhile. Its module is loaded on demand.

@@ -171,7 +171,7 @@ function Overview({ exists, onPart, hovered, onHover, ...props }: Omit<Props, "p
         <ChartTestTip value={choices.chosenTest} language={language} disabled={testsClosed} />
       </Stack>
       <ChartTestChoice {...testProps(props)} disabled={testsClosed} />
-      {props.onPairRows && <Button size="small" disabled={testsClosed} onClick={props.onPairRows} sx={{ alignSelf: "flex-start" }}>{types("pairRows")}</Button>}
+      {props.onPairRows && <Button size="small" disabled={testsClosed} onClick={props.onPairRows} sx={{ alignSelf: "flex-start", ml: -0.75 }}>{types("pairRows")}</Button>}
       <Box sx={{ "&:not(:empty)": { pt: 1.5 } }}><ChartTestNeeds {...testProps(props)} /></Box>
     </Box>}
     {choices.markable && <Box>

@@ -126,7 +126,7 @@ export function ResearchWorkspace({ projectId, active = true, initialTask = "dat
   const names = entry === "table" ? [table.origin ?? table.workbook].flatMap((origin) => origin?.file ?? [])
     : (project.files.length ? project.files : view?.data?.sources ?? []).map(({ name }) => name).filter((name) => name !== PASTED_TABLE);
   const source = names.length > 1 ? `${names[0]} +${names.length - 1}` : names[0];
-  const withheld = preview ? 0 : view?.data?.summary.withheldReasons.length ?? 0;
+  const withheld = preview || chartTableEntry ? 0 : view?.data?.summary.withheldReasons.length ?? 0;
   const discard = () => { setLeaveFor(null); setDiscardOpen(true); };
   return (
     <Stack spacing={1} data-testid="research-workspace" sx={{ minWidth: 0, "@media (prefers-reduced-motion: reduce)": { "& *, & *::before, & *::after": { transition: "none !important", animation: "none !important" } } }}>

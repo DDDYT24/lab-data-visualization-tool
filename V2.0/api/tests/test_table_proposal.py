@@ -322,6 +322,14 @@ def test_what_tells_records_apart_is_on_no_axis(name: str, number: Any) -> None:
     assert propose_roles(file) == ("income", first_chart("values"), None, None)
 
 
+@pytest.mark.parametrize("name", ["concentration", "浓度", "temperature"])
+def test_the_only_numbers_are_the_measurement_though_named_like_an_x(name: str) -> None:
+    file = records(f"{name}|arm|day", lambda i: (20 + i * 0.37, "ab"[i % 2], f"day {i % 3}"))
+    assert propose_roles(file) == (name, first_chart("groups"), "arm", None)
+    file = records(f"{name}|response|arm", lambda i: (i // 5, 5 + i * 1.3, "ab"[i % 2]))
+    assert propose_roles(file) == ("response", first_chart("curve"), "arm", name)
+
+
 @pytest.mark.parametrize("header", ["id|sex|died", "time|event|arm", "months|status|arm"])
 def test_an_answer_of_yes_or_no_is_not_drawn_as_a_measurement(header: str) -> None:
     first = [i + 1 if header.startswith("id") else (i * 7) % 23 + 1 for i in range(40)]

@@ -112,7 +112,7 @@ for (const { locale, width } of variants) {
     await expect(cell(research, 1, 1)).toHaveText("26");
     const stacked = zh ? "堆叠柱" : "Stacked bars";
     const percent = zh ? "百分比堆叠柱" : "100% stacked bars";
-    const result = research.getByText(zh ? "Pearson χ²(2) = 25.11，p < 0.0001。" : "Pearson χ²(2) = 25.11, p < 0.0001.", { exact: true });
+    const result = research.getByText(zh ? "Pearson 卡方检验：χ²(2) = 25.11，p < 0.0001" : "Pearson's chi-square test: χ²(2) = 25.11, p < 0.0001", { exact: true });
     await preview(research, zh, stacked);
     await expect(result).toBeVisible();
     await capture(research, directory, "stacked", exports);
