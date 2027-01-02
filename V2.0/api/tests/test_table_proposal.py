@@ -20,6 +20,7 @@ from labviz_api.table_proposal import (
     one_name_each,
     propose_roles,
     propose_table,
+    proposed_roles,
     unlike_units,
 )
 from labviz_api.table_rules import canonical
@@ -328,6 +329,21 @@ def test_the_only_numbers_are_the_measurement_though_named_like_an_x(name: str) 
     assert propose_roles(file) == (name, first_chart("groups"), "arm", None)
     file = records(f"{name}|response|arm", lambda i: (i // 5, 5 + i * 1.3, "ab"[i % 2]))
     assert propose_roles(file) == ("response", first_chart("curve"), "arm", name)
+
+
+def test_a_long_file_in_the_order_of_its_groups_still_shows_them() -> None:
+    def proposed(arm: Any, count: int = 9000) -> dict[str, str] | None:
+        file = records("row|weight|arm", lambda i: (i + 1, 20.5 + i % 7 / 3, arm(i)), count)
+        cells = [dict(zip(file[0], row, strict=True)) for row in file[1:]]
+        return proposed_roles({"columns": file[0], "rows": [{"cells": row} for row in cells]})
+
+    groups = {"value": "weight", "kind": first_chart("crowded"), "group": "arm"}
+    assert proposed(lambda i: "abc"[i // 3000]) == groups
+    assert proposed(lambda i: "abc"[i % 3]) == groups
+    alone = {"value": "weight", "kind": first_chart("values")}
+    assert proposed(lambda i: "a") == alone
+    # Names that go on and on tell the rows apart.
+    assert proposed(lambda i: f"batch {i // 30}") == alone
 
 
 @pytest.mark.parametrize("header", ["id|sex|died", "time|event|arm", "months|status|arm"])

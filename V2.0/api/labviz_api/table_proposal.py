@@ -52,6 +52,8 @@ class Roles(NamedTuple):
 
 #: Rows that are looked at: what a table is shows in its first ones.
 ROWS = 2000
+# Of a longer file, as many rows again from this many places.
+SPOTS = 20
 #: More groups than this are subjects or labels, not groups of a first chart.
 GROUPS = 12
 #: A curve needs so many places on its X axis.
@@ -939,6 +941,17 @@ def propose_roles(rows: list[list[str]]) -> Roles | None:
 def proposed_roles(raw: dict[str, Any]) -> dict[str, str] | None:
     """The proposal for files that were read, by the names of the roles in their plan."""
     names = [name for name in raw["columns"] if not name.startswith("__labviz_")]
-    body = [[row["cells"][name] for name in names] for row in raw["rows"][:ROWS]]
-    found = propose_roles([names, *body])
+    rows = raw["rows"]
+
+    def propose(chosen: list[dict[str, Any]]) -> Roles | None:
+        return propose_roles([names, *([row["cells"][name] for name in names] for row in chosen)])
+
+    found = propose(rows[:ROWS])
+    if found and found.group is None and len(rows) > ROWS:
+        # A file in the order of its groups begins with many rows of the first. Rows that stand
+        # together are kept together, for groups that take turns.
+        starts = [(len(rows) - ROWS // SPOTS) * at // (SPOTS - 1) for at in range(SPOTS)]
+        spread = propose([row for start in starts for row in rows[start : start + ROWS // SPOTS]])
+        if spread and spread.group and {spread.value, spread.x} <= {found.value, found.x, None}:
+            found = spread
     return found and {role: name for role, name in found._asdict().items() if name is not None}
