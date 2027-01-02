@@ -84,6 +84,8 @@ export const researchViewSchema = z.object({
   // The kinds of tables beside them that only a later version can open; absent when none.
   laterTables: z.number().optional(),
   measurementsId: z.string().nullable().optional(),
+  // What the project is called since this answer, where it had no name of its own.
+  title: z.string().optional(),
 });
 export const researchPreviewSchema = z.object({
   token: z.string(), expectedRevision: z.string().nullable(), data: researchDataSchema,

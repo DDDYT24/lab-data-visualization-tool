@@ -45,6 +45,7 @@ from .table_projects import (
     list_examples,
     save_table,
     table_source,
+    titled,
 )
 
 LOGGER = logging.getLogger(__name__)
@@ -183,7 +184,9 @@ def create_table_project(
         guest_cookie,
         idempotency_key,
         project_id=project_id,
-        title=body.title.strip() or getattr(UNTITLED, body.locale),
+        title=body.title.strip()
+        or (read and titled(read["cells"][0]))
+        or getattr(UNTITLED, body.locale),
         source=SourceFile(
             name=body.file_name or getattr(TABLE_SOURCE, body.locale),
             kind="table",

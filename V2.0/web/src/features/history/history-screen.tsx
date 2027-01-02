@@ -41,7 +41,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLocale, useTranslations } from "next-intl";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 
 import ViewListRoundedIcon from "@mui/icons-material/ViewListRounded";
 import GridViewRoundedIcon from "@mui/icons-material/GridViewRounded";
@@ -49,6 +49,8 @@ import { ApiStatePanel } from "@/components/common/api-state-panel";
 import { DataPreviewTable } from "@/components/common/data-preview-table";
 import { useSaveProjectFile } from "@/components/common/save-project-file";
 import { hasUnsavedDrafts, setAsideDesktopProject } from "@/components/layout/desktop-session";
+import type { ProjectSummary } from "@/domain/api-contract";
+import { layers } from "@/domain/capabilities";
 import { LabVizApiError, labvizApi } from "@/lib/api/labviz-api";
 import { projectHref } from "@/lib/research-navigation";
 import { useRefusalText } from "@/lib/use-refusal-text";
@@ -84,10 +86,16 @@ export function HistoryScreen() {
     () => projectsQuery.data?.projects ?? [],
     [projectsQuery.data?.projects],
   );
+  /** The charts of a project by the names they are chosen by; one name can stand for a quick plot and a chart. */
+  const chartNames = useCallback((project: ProjectSummary) => [
+    ...(project.chartType ? [t(`chartTypes.${project.chartType}`)] : []),
+    ...project.chartKinds.flatMap((kind) => kind === "figure" ? t("compositeFigure") : layers[kind]?.short[zh ? "zh" : "en"] ?? []),
+  ], [t, zh]);
   const chartTypes = useMemo(
-    () => Array.from(new Set(allProjects.flatMap((project) => project.chartType ?? []))).sort(),
-    [allProjects],
+    () => Array.from(new Set(allProjects.flatMap(chartNames))).sort((a, b) => a.localeCompare(b, locale)),
+    [allProjects, chartNames, locale],
   );
+  const figureStats = (count: number, bytes: number) => [t("figureCount", { count }), ...(bytes ? [formatBytes(bytes)] : [])].join(" · ");
   const projects = useMemo(() => {
     const normalized = search.trim().toLowerCase();
     const maximumAge =
@@ -101,13 +109,13 @@ export function HistoryScreen() {
         project.experiment?.runLabel.toLowerCase().includes(normalized) ||
         project.experiment?.replicateId?.toLowerCase().includes(normalized) ||
         project.experiment?.batchId?.toLowerCase().includes(normalized);
-      const matchesType = chartType === "all" || project.chartType === chartType;
+      const matchesType = chartType === "all" || chartNames(project).includes(chartType);
       const matchesDate =
         maximumAge === null ||
         filterReferenceTime - new Date(project.updatedAt).getTime() <= maximumAge;
       return matchesText && matchesType && matchesDate;
     });
-  }, [allProjects, chartType, filterReferenceTime, search, updatedWithin]);
+  }, [allProjects, chartNames, chartType, filterReferenceTime, search, updatedWithin]);
   const activeProject = allProjects.find((project) => project.id === activeProjectId);
   const deleteProject = allProjects.find((project) => project.id === deleteProjectId);
   const closeMenu = () => {
@@ -171,7 +179,7 @@ export function HistoryScreen() {
     (snapshot) => snapshot.id === fullPreviewFigureId,
   );
   const totalSnapshots = allProjects.reduce(
-    (total, project) => total + project.figureSnapshotCount,
+    (total, project) => total + project.figureSnapshotCount + project.drawingCount,
     0,
   );
   const totalFigureBytes = allProjects.reduce(
@@ -195,7 +203,7 @@ export function HistoryScreen() {
           </Typography>
           {totalSnapshots > 0 ? (
             <Typography color="text.secondary" sx={{ mt: 0.5 }} variant="caption">
-              {t("libraryStats", { count: totalSnapshots, size: formatBytes(totalFigureBytes) })}
+              {t("libraryStats", { stats: figureStats(totalSnapshots, totalFigureBytes) })}
             </Typography>
           ) : null}
         </Box>
@@ -241,7 +249,7 @@ export function HistoryScreen() {
             <MenuItem value="all">{t("allChartTypes")}</MenuItem>
             {chartTypes.map((type) => (
               <MenuItem key={type} value={type}>
-                {t(`chartTypes.${type}`)}
+                {type}
               </MenuItem>
             ))}
           </Select>
@@ -439,18 +447,16 @@ export function HistoryScreen() {
                 {!project.view && <Button component={Link} href={`/workspace/${project.id}?workspace=research`} sx={{ alignSelf: listView ? "flex-start" : undefined }} variant="text">{zh ? "打开研究工作台" : "Open research workspace"}</Button>}
                 <Stack direction="row" sx={{ alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 1 }}>
                   <Typography color="text.secondary" variant="caption">
-                    {t("figureStats", {
-                      count: project.figureSnapshotCount,
-                      size: formatBytes(project.figureStorageBytes),
-                    })}
+                    {figureStats(project.figureSnapshotCount + project.drawingCount, project.figureStorageBytes)}
                   </Typography>
-                  <Button
+                  {/* It shows the imported file and the quick plot; the rest is in the workspace. */}
+                  {(project.sourceKind === "file" || project.figureSnapshotCount > 0) && <Button
                     onClick={() => setSelectedHistoryProjectId(project.id)}
                     size="small"
                     startIcon={<VisibilityOutlinedIcon />}
                   >
                     {t("viewDataAndFigures")}
-                  </Button>
+                  </Button>}
                 </Stack>
               </Stack>
             </Paper>

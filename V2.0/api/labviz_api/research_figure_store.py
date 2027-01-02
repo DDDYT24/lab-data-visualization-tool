@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from collections import defaultdict
 from collections.abc import Callable, Iterable
 from datetime import UTC, datetime
 from typing import Any, Literal
@@ -293,6 +294,30 @@ def newest_drawings(store: ResearchStore) -> dict[str, dict[str, str]]:
             ") GROUP BY project_id"
         ).fetchall()
     return {row["project_id"]: dict(row) for row in rows}
+
+
+def drawings_by_kind(store: ResearchStore) -> dict[str, dict[str | None, int]]:
+    """How many charts of each kind every project holds, and under "figure" its drawn figures.
+
+    The kind is None for a chart whose header was never written. Charts brought from another
+    project count there.
+    """
+    counts: dict[str, dict[str | None, int]] = defaultdict(lambda: defaultdict(int))
+    with store.connect() as connection:
+        # Both in one call: a header holds the first page of its chart and is read only once.
+        for project, found in connection.execute(
+            "SELECT c.project_id, json_extract(h.header_json,'$.kind','$.origin') "
+            "FROM research_charts c LEFT JOIN research_panel_headers h ON h.id=c.id"
+        ):
+            kind, origin = json.loads(found) if found else (None, None)
+            if origin is None:
+                counts[project][kind] += 1
+        for project, drawn in connection.execute(
+            "SELECT b.project_id, count(*) FROM research_figure_boards b "
+            "JOIN research_figure_artifacts a ON a.board_id=b.id GROUP BY b.project_id"
+        ):
+            counts[project]["figure"] = drawn
+    return counts
 
 
 def artifact_row(

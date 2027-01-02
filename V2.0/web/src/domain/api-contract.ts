@@ -239,6 +239,9 @@ export const projectSummarySchema = z.object({
   updatedAt: z.string().datetime(),
   storageMode: z.enum(["saved-cloud", "local", "saved-local"]),
   thumbnailUrl: z.string().url().nullable(),
+  /** The saved charts and drawn figures of the research views, and the kinds among them. */
+  drawingCount: z.number().int().nonnegative().default(0),
+  chartKinds: z.array(z.string()).default([]),
   figureSnapshotCount: z.number().int().nonnegative().default(0),
   figureStorageBytes: z.number().int().nonnegative().default(0),
   experiment: experimentContextSchema.nullable().default(null),

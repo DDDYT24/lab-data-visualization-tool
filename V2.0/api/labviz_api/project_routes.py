@@ -43,7 +43,7 @@ from .models import (
 from .persistence.contracts import KeptProjects
 from .persistence.sqlite import SqliteProjectStore
 from .refusals import PreparationError
-from .research_figure_store import newest_drawings
+from .research_figure_store import drawings_by_kind, newest_drawings
 from .research_work import Work
 from .scientific_imports import prefetch
 
@@ -262,6 +262,7 @@ def list_projects(
     rows = repository.list_projects(user["id"] if user else None)
     local = bool(getattr(repository, "local_profile", False))
     drawings = newest_drawings(work.available()) if local and rows else {}
+    kinds = drawings_by_kind(work.available()) if local and rows else {}
     root = f"{settings.public_web_url.rstrip('/')}{API_PREFIX}/projects"
     for row in rows:
         source = SourceFile.model_validate_json(row["source_json"])
@@ -300,6 +301,8 @@ def list_projects(
                     else row["storage_mode"]
                 ),
                 thumbnail_url=thumbnail,
+                drawing_count=sum(kinds.get(row["id"], {}).values()),
+                chart_kinds=sorted(filter(None, kinds.get(row["id"], {}))),
                 figure_snapshot_count=int(row.get("figure_snapshot_count") or 0),
                 figure_storage_bytes=int(row.get("figure_storage_bytes") or 0),
                 experiment=(

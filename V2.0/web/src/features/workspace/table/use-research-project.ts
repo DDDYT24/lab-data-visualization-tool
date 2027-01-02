@@ -18,7 +18,7 @@ import type { TableReading } from "@/features/workspace/shared/table-offer";
 import { LabVizApiError } from "@/lib/api/labviz-api";
 import { researchApi, type WorkbookComparison } from "@/lib/api/research-api";
 import { forgetHandoff, handedOver, takePasted, updateHandoff } from "@/lib/handoff";
-import { startOf } from "@/lib/workspace-store";
+import { startOf, useWorkspaceStore } from "@/lib/workspace-store";
 
 import { renamedSince, stepBetween, stepReaches, takeStep, type Around, type WorkState, type WorkStep } from "./research-steps";
 
@@ -131,6 +131,8 @@ export function useResearchProject<Kept extends ScreenDraft>({ projectId, editin
   // The plan and files of the entry not shown, kept while the user tries the other.
   const [parked, setParked] = useState<{ plan: PreparationPlan; files: File[] } | null>(null);
   const [dirty, setDirty] = useState(false);
+  /** The draft on the screen is one of an earlier time. */
+  const [restored, setRestored] = useState(false);
   // Opening a Prism file also replaces what surrounds the table, so its step holds that too.
   const around: Around = { entry, parked, files, plan };
   const [settings, setSettings] = useState<ChartSettings>(newChartSettings);
@@ -155,7 +157,7 @@ export function useResearchProject<Kept extends ScreenDraft>({ projectId, editin
     // One step over the limit (a whole table replaced) stays in memory only: a checkpoint holds 16 MB.
     history: stackSize(edits.stack) > MAX_HISTORY ? null : edits.stack,
   }, draft => {
-    setPlan(draft.plan); setFiles(draft.files); setColumns(draft.columns); setSourceRows(draft.sourceRows); setDirty(draft.dirty);
+    setPlan(draft.plan); setFiles(draft.files); setColumns(draft.columns); setSourceRows(draft.sourceRows); setDirty(draft.dirty); setRestored(draft.dirty);
     // Drafts saved before tables existed have none.
     setEntry(draft.entry ?? "files"); if (draft.table) setTable(draft.table);
     // Drafts saved before 2.7 name their exclusions by id only: they are placed when the saved
@@ -176,6 +178,12 @@ export function useResearchProject<Kept extends ScreenDraft>({ projectId, editin
     onRestore(draft, view, run);
   }, !busy, busy || previewRunning);
 
+  /** The preview saved as a revision. A project without a name of its own takes one from its first table. */
+  async function applied({ token, expectedRevision }: Pick<ResearchPreview, "token" | "expectedRevision">) {
+    const { title, ...next } = await researchApi.apply(projectId, token, expectedRevision);
+    if (title && useWorkspaceStore.getState().projectId === projectId) useWorkspaceStore.setState({ title });
+    return next;
+  }
   async function run(action: () => Promise<void>, phase: "loading" | "computing" | "saving" = "loading") {
     setOperation(phase);
     setBusy(true); setError(null);
@@ -213,7 +221,7 @@ export function useResearchProject<Kept extends ScreenDraft>({ projectId, editin
       setOperation("computing");
       const result = await prepare(proposed, tables);
       if (!result) return;
-      await accept(await researchApi.apply(projectId, result.token, result.expectedRevision));
+      await accept(await applied(result));
       setSourceRows(inspected.rows); setOpenedFiles(tables);
       if (pasted) setTable(pasted);
     });
@@ -295,9 +303,9 @@ export function useResearchProject<Kept extends ScreenDraft>({ projectId, editin
     setEntry(next); setPreview(null); setTableProblem(null); setError(null); setExclusionsDropped(0);
     // Each entry keeps its own plan and files: a table's plan reads the table's columns. A table
     // declares its units, so it is analysed by unit unless the user chooses otherwise (P13).
-    const restored = parked ?? { plan: next === "table" ? tablePlan : emptyPlan, files: [] };
+    const set = parked ?? { plan: next === "table" ? tablePlan : emptyPlan, files: [] };
     setParked({ plan, files });
-    setFiles(restored.files); edit(restored.plan);
+    setFiles(set.files); edit(set.plan);
   }
   /** Shows a file with rows of labels in the grid, as one step that undo takes back. */
   function openLabelled(cells: string[][], file: File, workbook?: WorkbookOrigin) {
@@ -500,7 +508,7 @@ export function useResearchProject<Kept extends ScreenDraft>({ projectId, editin
       const { source, unplaced } = await readTable();
       const result = source && await prepare(source.plan, source.files, batchLabel);
       if (!result) return;
-      const next = await researchApi.apply(projectId, result.token, result.expectedRevision);
+      const next = await applied(result);
       await accept(next, chartTableEntry ? next.tables?.find((item) => item.tableType === table.tableType)?.revisionId : undefined, true);
       setExclusionsDropped(unplaced);
       revision = next.revisionId;
@@ -518,7 +526,7 @@ export function useResearchProject<Kept extends ScreenDraft>({ projectId, editin
     void run(async () => {
       if (dirty || preview) return showPreview({ plan: next, files });
       const result = await prepare(next, files);
-      if (result) await accept(await researchApi.apply(projectId, result.token, result.expectedRevision));
+      if (result) await accept(await applied(result));
     }, "saving");
   }
   const sourceName = (name: string) => name === PASTED_TABLE ? tt("pastedTable") : name;
@@ -570,7 +578,7 @@ export function useResearchProject<Kept extends ScreenDraft>({ projectId, editin
     forgetHandoff(projectId);
     if (next.revisionId !== view?.revisionId) moveDesktopDrafts(projectId, view?.revisionId ?? null, next.revisionId);
     setView(next); setLocked(locked); setBeside(nextBeside); setPreview(null);
-    setCancelled(false);
+    setCancelled(false); setRestored(false);
     setFiles([]); setDirty(false); onAccept();
     setParked(null); setTableProblem(null); setExclusionsDropped(0); setExcludeRefused(false);
     setTableNotice(undefined); setSourceRows(null); setOpenedFiles([]);
@@ -592,8 +600,14 @@ export function useResearchProject<Kept extends ScreenDraft>({ projectId, editin
 
   /** Apply the preview on the screen as a revision. */
   const applyPreview = () => run(async () => {
-    await accept(await researchApi.apply(projectId, preview!.token, preview!.expectedRevision), null, entry === "table");
+    await accept(await applied(preview!), null, entry === "table");
     onApplied();
+  }, "saving");
+  /** Save the files as they are set, without looking at their preview first; the step can be undone. */
+  const applyFiles = () => run(async () => {
+    const result = preview ?? await prepare(plan, files);
+    if (!result) return;
+    await accept(await applied(result)); onApplied();
   }, "saving");
   const stepRevision = (direction: "undo" | "redo") => run(async () => accept(await researchApi.history(projectId, direction, view!.revisionId!)));
   /** Read what is saved again; a draft stays. */
@@ -705,9 +719,9 @@ export function useResearchProject<Kept extends ScreenDraft>({ projectId, editin
   ];
   return {
     projectId, opened, view, preview, data, beside, laterTables: (view?.laterTables ?? 0) + Number(locked), holdings, entry, table, struck, plan, files, openedFiles, columns, sourceRows, workbooks, parked, chartTableEntry, draftTable,
-    comparable, takeWorkbook, dirty, busy, operation, error, previewRunning, cancelled, tableProblem, tableNotice, exclusionsDropped, excludeRefused, prismOpened, offeredPrism, pasted,
+    comparable, takeWorkbook, dirty, restored, busy, operation, error, previewRunning, cancelled, tableProblem, tableNotice, exclusionsDropped, excludeRefused, prismOpened, offeredPrism, pasted,
     labelQuestion, askLabels, takeLabels, leaveLabels: () => setLabelQuestion(null),
-    edits, editor, run, edit, chooseUnit, editTable, proposeTable, pairRows, readTableAs, leaveOutMissing, exclude, chooseEntry, inspectSources, openPrism, readPrism, openSaved, previewPreparation, cancelPreview, applyPreview, saveTable,
+    edits, editor, run, edit, chooseUnit, editTable, proposeTable, pairRows, readTableAs, leaveOutMissing, exclude, chooseEntry, inspectSources, openPrism, readPrism, openSaved, previewPreparation, cancelPreview, applyPreview, applyFiles, saveTable,
     accept, stepRevision, reload, discard, sourceName,
   };
 }

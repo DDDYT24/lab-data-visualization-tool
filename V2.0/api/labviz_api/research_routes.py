@@ -13,7 +13,7 @@ from pydantic import ValidationError
 from starlette.exceptions import HTTPException
 from starlette.formparsers import MultiPartException
 
-from .http_access import GuestCookie, OptionalUser, require_project_access
+from .http_access import GuestCookie, OptionalUser, require_project_access, without_file
 from .preflight import PreflightReport, inspect_chart
 from .prism_files import read_prism
 from .refusals import PreparationError
@@ -35,6 +35,7 @@ from .research_work import ProjectRows, Work
 from .saved_work import recipe
 from .table_charts import TableChartRequest, requested
 from .table_labels import labels_in_files, read_labels, refuse_labels, unread_labels
+from .table_projects import saved_title
 from .table_proposal import (
     are_records,
     names_and_values,
@@ -438,11 +439,15 @@ def apply_research(
     work: Work,
     guest_token: GuestCookie = None,
 ) -> dict[str, Any]:
-    require_project_access(repository, project_id, user, guest_token, ready=True)
+    project = require_project_access(repository, project_id, user, guest_token, ready=True)
     active_store = work.available()
     active_store.apply(project_id, body.token, body.expected_revision)
     repository.mark_changed(project_id)
-    return current_view(active_store, project_id)
+    view = current_view(active_store, project_id)
+    if without_file(project) and (title := saved_title(active_store, project_id, project["title"])):
+        repository.repository.rename_project(project_id, title)
+        view["title"] = title
+    return view
 
 
 @router.post("/api/v1/projects/{project_id}/research/history")

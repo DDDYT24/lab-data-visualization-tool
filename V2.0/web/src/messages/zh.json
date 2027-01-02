@@ -694,8 +694,9 @@
     "cancel": "取消",
     "deleting": "正在删除…",
     "deleteConfirm": "删除",
-    "libraryStats": "历史中已保存 {count} 张图 · 共占用 {size}",
-    "figureStats": "{count} 张图 · {size}",
+    "libraryStats": "已保存 {stats}",
+    "figureCount": "{count} 张图",
+    "compositeFigure": "组合图",
     "thumbnailAlt": "{title} 最近保存的图表",
     "viewDataAndFigures": "数据与图表",
     "historyDetailTitle": "{title}：数据与图表",
@@ -1275,6 +1276,7 @@
   "researchChart": {
     "savedHere": "此图已保存在本机。",
     "notSavedHere": "目前是草稿，尚未存为图表。",
+    "restoredHere": "已恢复上次的草稿，尚未存为图表。",
     "newChart": "新建图表",
     "copyFigure": "复制图",
     "download": "下载…",
@@ -1288,6 +1290,9 @@
     "computing": "正在计算…",
     "redraw": "重新绘制",
     "notSaved": "未保存",
+    "restored": "已恢复，未保存",
+    "unapplied": "列的设置已更改，应用后按新设置画图。",
+    "apply": "应用",
     "saved": "已保存",
     "figureHere": "图会显示在这里。",
     "results": "结果",
@@ -1431,7 +1436,7 @@
       "sample": "样本",
       "pair": "配对键",
       "time": "时间",
-      "factorB": "因素 B",
+      "factorB": "第二个分组（因素 B）",
       "x": "数值型 X"
     },
     "groups": "分组顺序",
@@ -1446,6 +1451,8 @@
     "placed": "{name}：第 {place} 位，共 {count} 位",
     "none": "无",
     "otherTests": "其他检验",
+    "whichTest": "该选哪种检验？",
+    "whichTestTip": "两组独立样本：Welch t 检验。\n同一对象测两次：配对 t 检验。\n三组及以上：单因素方差分析，两两比较用 Tukey，与对照比较用 Dunnett。\n两个分组因素：双因素方差分析。\n数据偏态或有极端值：两组用 Mann-Whitney，多组用 Kruskal-Wallis。",
     "compareEc50First": "请先在曲线设置中取消“比较 EC50”，再选择检验。",
     "assumes": "此检验的前提",
     "section": {
@@ -1527,6 +1534,7 @@
         "pseudo_voigt": "伪 Voigt"
       },
       "baseline": "基线",
+      "straight": "数据只支持直线，已按直线计算。",
       "baselines": {
         "constant": "水平",
         "line": "直线",
@@ -1722,6 +1730,11 @@
     "survivalGroup": "分组",
     "survivalTest": "对数秩检验 χ²({df}) = {statistic}，{p}。",
     "countStyle": "图表样式",
+    "countBars": "每根柱",
+    "countBarsOf": {
+      "columns": "表格的列",
+      "rows": "表格的行"
+    },
     "countStyles": {
       "stacked": "堆叠柱",
       "percent_stacked": "百分比堆叠柱"
@@ -1734,7 +1747,7 @@
     "countUseInFigure": "用于组合图",
     "countInFigures": "已加入组合图来源",
     "templateX": "X",
-    "roleFactorB": "因素 B",
+    "roleFactorB": "第二个分组（因素 B）",
     "roleX": "X（数字或日期）",
     "roleXUnit": "X 的单位",
     "factorB": "因素 B"

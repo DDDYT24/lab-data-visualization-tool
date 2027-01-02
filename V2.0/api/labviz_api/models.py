@@ -422,6 +422,10 @@ class ProjectSummary(ContractModel):
     updated_at: str
     storage_mode: Literal["saved-cloud", "local", "saved-local"]
     thumbnail_url: str | None = None
+    #: The saved charts and drawn figures of the research views.
+    drawing_count: int = Field(default=0, ge=0)
+    #: Their kinds of chart, and "figure" for a composite one.
+    chart_kinds: list[str] = Field(default_factory=list)
     figure_snapshot_count: int = Field(default=0, ge=0)
     figure_storage_bytes: int = Field(default=0, ge=0)
     experiment: ExperimentContext | None = None

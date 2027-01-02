@@ -9,7 +9,7 @@ an example is about.
 from __future__ import annotations
 
 import json
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from contextlib import AbstractContextManager
 from functools import cache
 from pathlib import Path
@@ -27,12 +27,16 @@ from .research_figure_store import save_source
 from .research_new_chart import save_new_chart
 from .research_preparation import PreparationPlan, parse_sources, prepare
 from .research_store import ResearchStore
-from .research_tables import TableRequest, read_pasted
+from .research_tables import TableRequest, read_pasted, saved_table
+from .saved_work import recipe
 from .table_charts import TABLE_CHARTS
+from .table_rules import PASTED_NAME
 
 EXAMPLES_PATH = Path(__file__).with_name("example_projects.json")
 Locale = Literal["en", "zh"]
 UNTITLED = Text("Untitled table", "未命名表格")
+#: How long a title made of the names in a table can get.
+TITLE_LETTERS = 48
 #: Where the project list shows the name of an imported file.
 TABLE_SOURCE = Text("Table entered in LabViz", "在 LabViz 中录入的表格")
 #: Also the batch of an example's table, so its exports say it too.
@@ -57,6 +61,33 @@ def table_source(read: dict[str, Any]) -> dict[str, Any]:
     """What `read_pasted` gives to save: a chart table has its own entry beside its numbers."""
     source: dict[str, Any] = read.get("source") or read["table"]
     return source
+
+
+def titled(headers: Iterable[str]) -> str:
+    """A title from the names above a table's columns, each once, as many as fit in it."""
+    names = [name for name in dict.fromkeys(" ".join(name.split()) for name in headers) if name]
+    title = ""
+    for name in names:
+        longer = f"{title}, {name}" if title else name[:TITLE_LETTERS]
+        if len(longer) > TITLE_LETTERS:
+            return f"{title} …"
+        title = longer
+    return title
+
+
+def saved_title(store: ResearchStore, project_id: str, title: str) -> str | None:
+    """What a project that still has no name of its own is called after its first table."""
+    revision = store.head(project_id)
+    if title not in UNTITLED or revision is None:
+        return None
+    sources = [source["name"] for source in store.dataset(project_id, revision)["sources"]]
+    if sources != [PASTED_NAME]:
+        return Path(sources[0]).stem[:200] or None
+    table = saved_table(
+        store.read_raw(project_id, revision),
+        recipe(store.read_revision(project_id, revision)["plan_json"]),
+    )
+    return titled(table["cells"][0]) or None if table else None
 
 
 def save_table(

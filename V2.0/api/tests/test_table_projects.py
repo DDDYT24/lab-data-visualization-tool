@@ -23,7 +23,7 @@ from labviz_api import research_new_chart, table_project_routes, table_projects
 from labviz_api.main import create_app
 from labviz_api.persistence.sqlite import SqliteProjectStore
 from labviz_api.source_data import backup_data, restore_copy
-from labviz_api.table_projects import EXAMPLES_PATH
+from labviz_api.table_projects import EXAMPLES_PATH, titled
 
 API = "/api/v1"
 COLUMN = {"tableType": "column", "unit": "mV", "cells": [["A", "B"], ["1", "4"], ["2", "5"]]}
@@ -500,6 +500,57 @@ def test_the_list_shows_the_last_drawing_and_where_it_is(client: TestClient) -> 
     # A project with an imported file opens on its quick plot until it has a research drawing.
     imported = project(client)
     assert (summary(imported)["view"], summary(imported)["thumbnailUrl"]) == (None, None)
+
+
+@pytest.mark.parametrize(
+    ("headers", "title"),
+    [
+        (["WT", "WT", "", "KO  1"], "WT, KO 1"),
+        (["a" * 30, "b" * 30], "a" * 30 + " …"),
+        (["a" * 90], "a" * 48),
+        (["", " "], ""),
+    ],
+)
+def test_the_names_of_a_table_make_a_title(headers: list[str], title: str) -> None:
+    assert titled(headers) == title
+
+
+def test_a_table_gives_its_project_a_name_until_it_has_one(client: TestClient) -> None:
+    """Pasted tables were all called "Untitled table", so none could be told from another."""
+
+    def title(identifier: str) -> str:
+        return str(client.get(f"{API}/projects/{identifier}").json()["title"])
+
+    named = titled(COLUMN["cells"][0])
+    assert named and title(table_project(client, COLUMN)) == named
+
+    typed = table_project(client, None, locale="zh")
+    first = apply_table(client, f"{API}/projects/{typed}/research", COLUMN, None)
+    assert title(typed) == named
+    client.patch(f"{API}/projects/{typed}/title", json={"title": "Mine"})
+    other = COLUMN | {"cells": [["A", "B"], ["1", "2"]]}
+    apply_table(client, f"{API}/projects/{typed}/research", other, first)
+    assert title(typed) == "Mine"
+
+
+def test_the_list_counts_the_charts_and_figures_of_a_table(client: TestClient) -> None:
+    identifier = table_project(client)
+    research = f"{API}/projects/{identifier}/research"
+
+    def listed() -> tuple[int, list[str]]:
+        [item] = client.get(f"{API}/projects").json()["projects"]
+        return item["drawingCount"], item["chartKinds"]
+
+    assert listed() == (0, [])
+    revision = client.get(research).json()["revisionId"]
+    chart = client.post(research + "/charts", json={"revisionId": revision, "spec": {}}).json()
+    bars = {"revisionId": revision, "spec": {"kind": "bar_points"}}
+    assert client.post(research + "/charts", json=bars).status_code < 300
+    kinds = sorted({chart["spec"]["kind"], "bar_points"})
+    assert listed() == (2, kinds)
+    board = {"panelChartIds": [chart["id"]], "title": "Both"}
+    assert client.post(research + "/figure-boards", json=board).status_code < 300
+    assert listed() == (3, sorted([*kinds, "figure"]))
 
 
 def test_a_project_without_a_file_is_renamed(client: TestClient) -> None:

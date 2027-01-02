@@ -694,8 +694,9 @@
     "cancel": "Cancel",
     "deleting": "Deleting…",
     "deleteConfirm": "Delete",
-    "libraryStats": "Your history contains {count} saved figures · {size} total",
-    "figureStats": "{count} figures · {size}",
+    "libraryStats": "Saved: {stats}",
+    "figureCount": "{count, plural, =1 {1 figure} other {# figures}}",
+    "compositeFigure": "Composite figure",
     "thumbnailAlt": "Latest saved figure for {title}",
     "viewDataAndFigures": "Data & figures",
     "historyDetailTitle": "{title}: data and figures",
@@ -1275,6 +1276,7 @@
   "researchChart": {
     "savedHere": "This chart is saved on this computer.",
     "notSavedHere": "Kept as a draft; not a saved chart yet.",
+    "restoredHere": "Your draft from last time is back. It is not a saved chart yet.",
     "newChart": "New chart",
     "copyFigure": "Copy figure",
     "download": "Download…",
@@ -1288,6 +1290,9 @@
     "computing": "Computing…",
     "redraw": "Redraw",
     "notSaved": "Not saved",
+    "restored": "Restored, not saved",
+    "unapplied": "The columns have changed. Apply them to draw the chart.",
+    "apply": "Apply",
     "saved": "Saved",
     "figureHere": "The figure appears here.",
     "results": "Results",
@@ -1431,7 +1436,7 @@
       "sample": "sample",
       "pair": "pair",
       "time": "time",
-      "factorB": "factor B",
+      "factorB": "second grouping (factor B)",
       "x": "numeric X"
     },
     "groups": "Order of groups",
@@ -1446,6 +1451,8 @@
     "placed": "{name}: {place} of {count}",
     "none": "None",
     "otherTests": "Other tests",
+    "whichTest": "Which test?",
+    "whichTestTip": "Two independent groups: Welch's t-test.\nThe same subjects twice: paired t-test.\nThree or more groups: one-way ANOVA, with Tukey for every pair or Dunnett against a control.\nTwo groupings: two-way ANOVA.\nSkewed data or outliers: Mann-Whitney for two groups, Kruskal-Wallis for more.",
     "compareEc50First": "Clear “Compare EC50” in the curve settings to choose a test.",
     "assumes": "What this test assumes",
     "section": {
@@ -1527,6 +1534,7 @@
         "pseudo_voigt": "Pseudo-Voigt"
       },
       "baseline": "Baseline",
+      "straight": "These data only support a straight line, so a straight line was used.",
       "baselines": {
         "constant": "Level",
         "line": "Line",
@@ -1722,6 +1730,11 @@
     "survivalGroup": "Group",
     "survivalTest": "Log-rank χ²({df}) = {statistic}, {p}.",
     "countStyle": "Chart style",
+    "countBars": "Bars",
+    "countBarsOf": {
+      "columns": "The columns of the table",
+      "rows": "The rows of the table"
+    },
     "countStyles": {
       "stacked": "Stacked bars",
       "percent_stacked": "100% stacked bars"
@@ -1734,7 +1747,7 @@
     "countUseInFigure": "Use in a figure",
     "countInFigures": "Added to figures",
     "templateX": "X",
-    "roleFactorB": "Factor B",
+    "roleFactorB": "Second grouping (factor B)",
     "roleX": "X, a number or date",
     "roleXUnit": "Unit of X",
     "factorB": "Factor B"
