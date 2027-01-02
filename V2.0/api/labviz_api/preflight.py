@@ -691,8 +691,9 @@ def inspect_figure(
         findings=findings,
         warning_count=warnings,
         note_count=len(findings) - warnings,
-        width_mm=width,
-        height_mm=native[1] * MILLIMETRES_PER_INCH * scale,
+        # The points of an SVG have six decimals, which make 182.9999998 of a page of 183 mm.
+        width_mm=round(width, 4),
+        height_mm=round(native[1] * MILLIMETRES_PER_INCH * scale, 4),
         unavailable_panels=[label for label in labels if label not in plans],
     )
 

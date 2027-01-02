@@ -23,12 +23,13 @@ def scene_fixture(pooled: bool) -> dict[str, Any]:
         ]
         for pool in range(2)
     }
+    place = {"cx": 0.5, "cy": 0.5}
     scene: dict[str, Any] = {
         "rowSets": pools,
         "panelRowSets": {label: str(index % 2) for index, label in enumerate("ABCD")},
         "marks": [
-            {"id": "aggregate", "rowIds": ["row-0001", "row-0120"], "kind": "aggregate"},
-            {"id": "point", "rowIds": ["row-0001"], "kind": "point"},
+            {"id": "aggregate", "rowIds": ["row-0001", "row-0120"], "kind": "aggregate"} | place,
+            {"id": "point", "rowIds": ["row-0001"], "kind": "point"} | place,
         ],
         "panels": [{"label": label} for label in "ABCD"],
         "sampled": False,
