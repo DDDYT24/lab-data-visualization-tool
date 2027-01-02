@@ -107,7 +107,7 @@ export function ResearchFigureWorkspace({ projectId, active = true, currentRevis
   const refusalText = useRefusalText();
   // Only the plan's axes are used by the panel editor.
   const [sourceAxes, setSourceAxes] = useState<Record<string, RenderPlan["panels"][number]["axes"] | null>>({});
-  const { title, axisMode, palette, fontSize, grid, pointRendering, labelStyle, labelTitle, canvas, fontFamily, categoryCounts, provenanceOnFigure, fitTable, count, panels } = draft;
+  const { title, axisMode, palette, fontSize, grid, pointRendering, labelStyle, labelTitle, canvas, fontFamily, categoryCounts, provenanceOnFigure, chartNotes, fitTable, count, panels } = draft;
   const editableCanvas = isJournalPreset(canvas.sizePreset) || canvas.sizePreset === "custom";
   const invalidDimension = (value: number | null) => value === null
     ? canvas.sizePreset === "custom"
@@ -608,6 +608,8 @@ export function ResearchFigureWorkspace({ projectId, active = true, currentRevis
       <Button disabled={blocked} onClick={() => update({ ...draft, grid: !grid })}>{grid ? t("Hide figure grid", "隐藏组合图网格") : t("Show figure grid", "显示组合图网格")}</Button>
       <FormControlLabel label={t("Counts under category names", "分类名下显示计数")} disabled={blocked}
         control={<Switch checked={categoryCounts} onChange={(e) => update({ ...draft, categoryCounts: e.target.checked })} />} />
+      <FormControlLabel label={figureText("chartNotes")} disabled={blocked}
+        control={<Switch checked={chartNotes} onChange={(e) => update({ ...draft, chartNotes: e.target.checked })} />} />
       <FormControlLabel label={t("Source details under each panel", "每个面板下显示来源信息")} disabled={blocked}
         control={<Switch checked={provenanceOnFigure} onChange={(e) => update({ ...draft, provenanceOnFigure: e.target.checked })} />} />
       {(fitTable !== "panel" || hasFit) && <TextField select label={figureText("fitTable")} value={fitTable} disabled={blocked}

@@ -71,6 +71,7 @@
     "height": "高度（{unit}）",
     "journalLabels": "期刊标号",
     "showPanelTitles": "显示面板标题",
+    "chartNotes": "每个面板下显示图表说明",
     "fitTable": "拟合参数表",
     "fitTablePlaces": {
       "panel": "放在面板内",
@@ -1810,6 +1811,7 @@
       "fontFamily": "字体",
       "categoryCounts": "分组下的 n",
       "provenanceOnFigure": "数据来源行",
+      "chartNotes": "面板下的图表说明",
       "fitTable": "拟合参数表",
       "count": "面板数量",
       "layout": "排列方式",

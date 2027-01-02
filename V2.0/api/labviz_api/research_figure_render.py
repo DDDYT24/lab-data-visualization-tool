@@ -23,7 +23,7 @@ from typing import Any, cast
 from . import __version__
 from .cancellation import CancelToken
 from .classic_chart_render import render_chart as legacy_render
-from .clear_layout import BoardPanel, lay_out_board, width_share
+from .clear_layout import BoardPanel, height_of_notes, lay_out_board, width_share
 from .engine.layers import LAYERS, xy
 from .engine.stats import error_label, summary_label
 from .figure_spec import (
@@ -956,7 +956,12 @@ def start_drawing(
         colours=board_colours(board, spec, sources, layered),
         stacks=layer_ids(spec),
         own=own,
-        clear=any(drawn_today(source) for stack in layered for source in stack),
+        # Only this layout has room for the notes of charts, also of older ones.
+        clear=any(
+            drawn_today(source) or (spec.chart_notes and "scientific" in source)
+            for stack in layered
+            for source in stack
+        ),
         plans=[None] * count,
         x_positions=[{} for _ in range(count)],
         automatic=[{} for _ in range(count)],
@@ -1024,7 +1029,8 @@ def draw_research_panel(drawing: Drawing, i: int, charts: dict[str, Any]) -> Non
     )
     assert drawn is not None
     charted = [layer["scientific"]["spec"] for layer in drawing.layered[i]]
-    named = name_errors(drawn, charted)
+    # The notes of a chart name them too.
+    named = not drawing.spec.chart_notes and name_errors(drawn, charted)
     drawing.named_errors = drawing.named_errors or named
     drawing.plans[i] = drawn
     if (drawing.clear or drawing.spec.fit_table != "panel") and "parameterTables" in drawn[
@@ -1252,8 +1258,12 @@ def draw_panels(drawing: Drawing) -> None:
         ax.tick_params(labelsize=drawing.spec.font_size)
         ax.xaxis.label.set_fontsize(drawing.spec.font_size)
         ax.yaxis.label.set_fontsize(drawing.spec.font_size)
-        footer = panel_footer(drawing, i)
+        footer = panel_footer(drawing, i).split("\n")
         plan = drawing.plans[i]
+        # Until here a plan has the notes of the charts in it, as their own figures draw them.
+        notes = list(plan["disclosures"]) if drawing.spec.chart_notes and plan is not None else []
+        # A count and a survival chart state theirs about the source too.
+        footer = [line for line in footer if line not in notes]
         # Lines over the cells of a heat map would change their colours; a captured one keeps them.
         cells = (
             plan is not None
@@ -1267,7 +1277,7 @@ def draw_panels(drawing: Drawing) -> None:
             ax.grid(False)
         if plan is not None:
             plan["panels"][0] |= {"id": panel_labels[i], "title": heading}
-            plan["disclosures"] = footer.split("\n")
+            plan["disclosures"] = notes + footer
             for name in ("x", "y"):
                 plan["panels"][0]["axes"][name]["grid"] = lines
         legend = ax.get_legend()
@@ -1275,14 +1285,14 @@ def draw_panels(drawing: Drawing) -> None:
             for text in legend.get_texts():
                 text.set_fontsize(drawing.spec.font_size)
             legend.set_in_layout(placed.legend_at is None)
-        if drawing.spec.provenance_on_figure:
+        if below := notes + footer * drawing.spec.provenance_on_figure:
             drawing.footers.append(
                 (
                     ax,
                     ax.text(
                         0,
                         -0.25,
-                        footer,
+                        "\n".join(below),
                         va="top",
                         transform=ax.transAxes,
                         fontsize=min(8, max(6, drawing.spec.font_size - 2)),
@@ -1436,36 +1446,44 @@ def lay_out(drawing: Drawing, agg: Any) -> None:
         "scientific" not in s for s in drawing.sources
     ):
         drawing.figure.draw_without_rendering()
+    footers = dict(drawing.footers)
     if drawing.clear:
         if drawing.spec.fit_table == "below":
             drawing.figure.set_size_inches(*drawn_inches(drawing.spec, drawing.plans))
+        panels = [
+            BoardPanel(
+                ax=ax,
+                plan=plan,
+                columns=(column, column + wide - 1),
+                rows=(row, row + tall - 1),
+                letter=letters.get(ax),
+                footer=footers.get(ax),
+                table=drawing.tables.get(i),
+                table_below=drawing.spec.fit_table == "below"
+                and "scientific" in drawing.sources[i],
+                title=ax.get_title(),
+                below=footers[ax].get_text() if ax in footers else "",
+                notes=drawing.spec.chart_notes,
+                results=len(plan["panels"][0].get("notes", []) if plan else [])
+                - len(drawing.spec.panels[i].annotations),
+            )
+            for i, (ax, plan, (row, column, tall, wide)) in enumerate(
+                zip(drawing.axes, drawing.plans, panel_cells(drawing.spec), strict=True)
+            )
+        ]
+        if drawing.spec.chart_notes and drawing.spec.canvas.height is None:
+            # Nobody chose the height: the notes take none of it from the plots.
+            width, height = drawing.figure.get_size_inches()
+            more = height_of_notes(panels, drawing.spec.font_size, agg.get_renderer())
+            drawing.figure.set_size_inches(width, height + more)
         lay_out_board(
             drawing.figure,
-            [
-                BoardPanel(
-                    ax=ax,
-                    plan=plan,
-                    columns=(column, column + wide - 1),
-                    rows=(row, row + tall - 1),
-                    letter=letters.get(ax),
-                    footer=dict(drawing.footers).get(ax),
-                    table=drawing.tables.get(i),
-                    table_below=drawing.spec.fit_table == "below"
-                    and "scientific" in drawing.sources[i],
-                    title=ax.get_title(),
-                    provenance=dict(drawing.footers)[ax].get_text() if drawing.footers else "",
-                    results=len(plan["panels"][0].get("notes", []) if plan else [])
-                    - len(drawing.spec.panels[i].annotations),
-                )
-                for i, (ax, plan, (row, column, tall, wide)) in enumerate(
-                    zip(drawing.axes, drawing.plans, panel_cells(drawing.spec), strict=True)
-                )
-            ],
+            panels,
             drawing.spec.font_size,
             drawing.spec.layout.gutter / PLAIN_GUTTER,
             agg.get_renderer(),
         )
-    elif not drawing.spec.provenance_on_figure:
+    elif not drawing.footers:
         fit_footer_space(drawing.figure, drawing.axes, rows, footer=False)
     if isinstance(drawing.board, FigureSpec) and not drawing.clear:
         lay_out_saved(drawing, agg.get_renderer())
@@ -1772,11 +1790,11 @@ def render_board(
         # Transform coordinates after axis sharing/layout, using the same Figure as the exports.
         agg: Any = FigureCanvasAgg(drawing.figure)
         lay_out(drawing, agg)
-        if drawing.tables:
-            if not drawing.clear:
-                extend_for_tables(
-                    drawing.figure, drawing.spec, drawing.axes, drawing.plans, drawing.tables, agg
-                )
+        if drawing.tables and not drawing.clear:
+            extend_for_tables(
+                drawing.figure, drawing.spec, drawing.axes, drawing.plans, drawing.tables, agg
+            )
+        if drawing.tables or drawing.footers:
             width, taller = drawing.figure.get_size_inches()
             check_raster_size(width, taller, tiff_dpi or canvas.dpi)
         legends = [ax.get_legend() for ax in drawing.axes]

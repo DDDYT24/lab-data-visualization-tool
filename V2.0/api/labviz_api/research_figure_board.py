@@ -17,9 +17,9 @@ from pydantic_core import to_json
 
 from . import saved_work
 from .figure_spec import FigureBoardSpec, FigureSpec, as_figure, chart_ids, layer_ids
-from .preflight import PreflightReport, inspect_figure
+from .preflight import PreflightReport, drawn_size, inspect_figure
 from .refusals import PreparationError, readable
-from .research_figure_render import drawn_inches, render_board
+from .research_figure_render import render_board
 from .research_figure_sources import source
 from .research_figure_store import (
     artifact_row,
@@ -262,7 +262,7 @@ def board_preflight(
     png = artifact_row(store, project_id, board_id, "png")["png"]
     pdf = artifact_row(store, project_id, board_id, "pdf")["pdf"]
     return inspect_figure(
-        native=drawn_inches(spec, [plans.get(label) for label in labels]),
+        native=drawn_size(svg),
         labels=labels,
         plans=plans,
         sources=sources,

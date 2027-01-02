@@ -298,6 +298,13 @@ class FigureSpec(ResearchModel):
     category_counts: bool = True
     # Input rows, revision and methods under each panel. Off, they reach the output notes only.
     provenance_on_figure: bool = False
+    # Absent at its default, so figures saved before the choice keep their stored form and look.
+    chart_notes: bool = Field(
+        default_factory=lambda: False,
+        exclude_if=lambda value: not value,
+        description="Whether what a chart states below itself, such as its error bars, n, method "
+        "and excluded values, stands below its panel too. Defaults to false.",
+    )
     # Absent at its default, so figures saved before the choice keep their stored form.
     fit_table: Literal["panel", "below", "none"] = Field(
         default_factory=lambda: "panel",

@@ -71,6 +71,7 @@
     "height": "Height ({unit})",
     "journalLabels": "Journal",
     "showPanelTitles": "Show panel titles",
+    "chartNotes": "Chart notes under each panel",
     "fitTable": "Fit parameter table",
     "fitTablePlaces": {
       "panel": "Inside the panel",
@@ -1810,6 +1811,7 @@
       "fontFamily": "font",
       "categoryCounts": "n under groups",
       "provenanceOnFigure": "data source line",
+      "chartNotes": "chart notes under panels",
       "fitTable": "fit table",
       "count": "number of panels",
       "layout": "arrangement",

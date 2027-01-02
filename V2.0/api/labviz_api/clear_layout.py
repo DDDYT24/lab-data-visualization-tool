@@ -438,7 +438,9 @@ class BoardPanel(NamedTuple):
     table_below: bool
     #: Its texts as the plan and the figure state them, before any line break.
     title: str
-    provenance: str
+    below: str
+    #: Whether `below` has the notes of its charts: these keep to the width of the plot.
+    notes: bool
     #: How many of the plan's notes are results; the first ones are.
     results: int
 
@@ -653,7 +655,11 @@ def write_panel(panel: BoardPanel, size: float, renderer: Any) -> tuple[float, f
     if panel.footer is not None:
         small = min(8.0, max(SMALLEST_POINTS, size - 2))
         panel.footer.set_fontsize(small)
-        panel.footer.set_text(wrapped(panel.provenance, (ax.bbox.width + beside) / point, small))
+        panel.footer.set_text(
+            "\n".join(title_lines(panel.below, ax.bbox.width / point / small))
+            if panel.notes
+            else wrapped(panel.below, (ax.bbox.width + beside) / point, small)
+        )
         drop_footer(ax, panel.footer, renderer)
     slot = slot.transformed(ax.figure.transFigure)
     outer = Bbox.union(drawn_boxes(panel, renderer))
@@ -715,6 +721,18 @@ def shared_out(
     last = max(edges[1], last - (around + cells - length))
     whole = first + last + gap * (count - 1) + cells
     return first / whole, 1 - last / whole, gap * count / cells
+
+
+def height_of_notes(panels: list[BoardPanel], size: float, renderer: Any) -> float:
+    """What the text below the panels takes of the page's height, in inches: of each row its
+    highest."""
+    rows: dict[int, float] = {}
+    for panel in panels:
+        write_panel(panel, size, renderer)
+        if panel.footer is not None:
+            height = panel.footer.get_window_extent(renderer).height / panel.ax.figure.dpi
+            rows[panel.rows[1]] = max(height, rows.get(panel.rows[1], 0.0))
+    return sum(rows.values())
 
 
 def lay_out_board(

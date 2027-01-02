@@ -1059,6 +1059,11 @@
       "title": "Provenanceonfigure",
       "type": "boolean"
     },
+    "chartNotes": {
+      "description": "Whether what a chart states below itself, such as its error bars, n, method and excluded values, stands below its panel too. Defaults to false.",
+      "title": "Chartnotes",
+      "type": "boolean"
+    },
     "fitTable": {
       "description": "Where fit parameters are drawn: inside the panel's space (the default), below the panel on a taller figure, or not at all.",
       "enum": [

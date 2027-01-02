@@ -71,6 +71,17 @@ describe("figure draft", () => {
     }
   });
 
+  it("draws the notes of the charts in a new figure only", () => {
+    expect(emptyDraft().chartNotes).toBe(true);
+    for (const { v1, v2 } of matrix.roundTrip) {
+      expect(draftFromSpec(v1 as FigureBoardSpec).chartNotes).toBe(false);
+      expect(draftFromSpec(parseFigureSpec(v2)).chartNotes).toBe(false);
+    }
+    const { chartNotes, ...before } = six();
+    expect(chartNotes).toBe(true);
+    expect(specFromDraft(storedDraft(before))).not.toHaveProperty("chartNotes");
+  });
+
   it("restores the canvas from a pre-change desktop draft", () => {
     const { canvas, ...draft } = six();
     const oldCanvas = { ...canvas, sizePreset: "custom", width: 180, height: 120, dpi: 600 };
@@ -97,15 +108,16 @@ describe("figure draft", () => {
     const three = withCount({ ...emptyDraft(), panels: emptyDraft().panels.map((p) => ({ ...p, chartId: "c" })) }, 3);
     expect(specFromDraft(three).schemaVersion).toBe(2);
     const two = withCount({ ...emptyDraft(), panels: three.panels }, 2);
-    expect(specFromDraft(two).schemaVersion).toBe(1);
+    expect(specFromDraft(two)).toMatchObject({ schemaVersion: 2, chartNotes: true });
+    expect(specFromDraft({ ...two, chartNotes: false }).schemaVersion).toBe(1);
     expect(specFromDraft({ ...two, labelStyle: "lower" }).schemaVersion).toBe(2);
     expect(specFromDraft({ ...two, panels: two.panels.map((p, i) => (i ? p : { ...p, notes: [{ kind: "hline", value: 1, label: "" }] })) }).schemaVersion).toBe(2);
   });
 
   it("saves a font choice, a hidden count line or the footer as v2, and reopens them", () => {
     const two = withCount({ ...emptyDraft(), panels: emptyDraft().panels.map((p) => ({ ...p, chartId: "c" })) }, 2);
-    for (const change of [{ fontFamily: "Arial" as const }, { categoryCounts: false }, { provenanceOnFigure: true }, { fitTable: "below" as const }]) {
-      const spec = specFromDraft({ ...two, ...change }) as FigureSpec;
+    for (const change of [{ fontFamily: "Arial" as const }, { categoryCounts: false }, { provenanceOnFigure: true }, { chartNotes: true }, { fitTable: "below" as const }]) {
+      const spec = specFromDraft({ ...two, chartNotes: false, ...change }) as FigureSpec;
       expect(spec).toMatchObject({ schemaVersion: 2, ...change });
       expect(draftFromSpec(spec)).toMatchObject(change);
     }
@@ -212,7 +224,7 @@ describe("figure draft", () => {
     expect(reopened.panels[1]!.layers).toEqual([]);
     expect(specFromDraft(reopened)).toEqual(spec);
     // Back to one layer, the figure is a v1 board again.
-    expect(specFromDraft({ ...draft, panels: draft.panels.map((p, i) => (i ? p : removeLayer(p, "violin"))) }).schemaVersion).toBe(1);
+    expect(specFromDraft({ ...draft, chartNotes: false, panels: draft.panels.map((p, i) => (i ? p : removeLayer(p, "violin"))) }).schemaVersion).toBe(1);
   });
 
   it("edits a panel's layers within the cap and keeps its own chart", () => {
@@ -239,7 +251,7 @@ describe("figure draft", () => {
   it("gives panels stored before layers existed no layers", () => {
     const old: Record<string, unknown> = { ...emptyDraft().panels[0]!, chartId: "a" };
     delete old.layers;
-    const draft = storedDraft({ ...emptyDraft(), panels: [old] });
+    const draft = storedDraft({ ...emptyDraft(), chartNotes: false, panels: [old] });
     expect(draft.panels[0]).toMatchObject({ chartId: "a", layers: [] });
     expect(specFromDraft(draft)).toMatchObject({ schemaVersion: 1, panelChartIds: ["a"] });
   });

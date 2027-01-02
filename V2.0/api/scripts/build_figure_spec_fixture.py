@@ -109,6 +109,7 @@ ONLY_V2 = [
     one(categoryCounts=False),
     one(provenanceOnFigure=True),
     one(fitTable="below"),
+    one(chartNotes=True),
     {
         "panels": [
             panel(

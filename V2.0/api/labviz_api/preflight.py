@@ -697,6 +697,14 @@ def inspect_figure(
     )
 
 
+def drawn_size(svg: bytes) -> tuple[float, float]:
+    """The size of a drawing in inches, with all tables and notes below its plots."""
+    # Matplotlib writes the viewBox in points.
+    _, root = next(ET.iterparse(io.BytesIO(svg), events=("start",)))
+    _, _, width, height = map(float, root.attrib["viewBox"].split())
+    return width / 72, height / 72
+
+
 def inspect_chart(
     *,
     plan: dict[str, Any] | None,
@@ -709,11 +717,8 @@ def inspect_chart(
 ) -> PreflightReport:
     """Inspect a chart drawn on its own, whose one panel is named by its plan."""
     label = plan["panels"][0]["id"] if plan else "A"
-    # Matplotlib's saved viewBox dimensions are in points and include any fit tables.
-    _, root = next(ET.iterparse(io.BytesIO(svg), events=("start",)))
-    _, _, width, height = map(float, root.attrib["viewBox"].split())
     return inspect_figure(
-        native=(width / 72, height / 72),
+        native=drawn_size(svg),
         labels=[label],
         plans={label: plan} if plan else {},
         sources={label: sources},

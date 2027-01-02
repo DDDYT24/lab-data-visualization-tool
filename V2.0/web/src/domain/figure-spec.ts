@@ -44,6 +44,8 @@ export type FigureSpec = {
   fontFamily: FigureFont; categoryCounts: boolean; provenanceOnFigure: boolean;
   /** Absent means "panel", as in figures saved before the choice existed. */
   fitTable?: FitTablePlace;
+  /** Whether what a chart states below itself stands below its panel too; absent means no. */
+  chartNotes?: boolean;
   canvas: {
     sizePreset: "single_column" | "double_column" | "custom" | "journal_89" | "journal_183"; width: number | null; height: number | null;
     unit: "mm" | "in"; dpi: number; background: string; transparent: boolean; grayscale: boolean;
@@ -152,6 +154,7 @@ export function completeFigure(raw: Loose): FigureSpec {
     fontFamily: raw.fontFamily ?? "DejaVu Sans", categoryCounts: raw.categoryCounts ?? true,
     provenanceOnFigure: raw.provenanceOnFigure ?? false,
     ...(raw.fitTable && raw.fitTable !== "panel" ? { fitTable: raw.fitTable } : {}),
+    ...(raw.chartNotes ? { chartNotes: true } : {}),
     canvas: { ...DEFAULT_CANVAS, ...(raw.canvas as object) },
     layout: { kind: "grid", rows: 1, cols: 1, mosaic: null, gutter: 0.08, labelStyle: "upper", ...layout, ...(labelTitle === false ? { labelTitle } : {}),
       ...(columnRatios ? { columnRatios } : {}), ...(rowRatios ? { rowRatios } : {}) },

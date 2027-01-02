@@ -22,14 +22,14 @@ export type FigureDraft = {
   title: string; axisMode: FigureBoardSpec["axisMode"]; palette: "blue_teal" | "grayscale" | "okabe_ito"; fontSize: number;
   grid: boolean; pointRendering: "auto" | "vector" | "raster"; labelStyle: FigureSpec["layout"]["labelStyle"]; labelTitle: boolean;
   canvas: FigureSpec["canvas"];
-  fontFamily: FigureFont; categoryCounts: boolean; provenanceOnFigure: boolean; fitTable: FitTablePlace;
+  fontFamily: FigureFont; categoryCounts: boolean; provenanceOnFigure: boolean; chartNotes: boolean; fitTable: FitTablePlace;
   count: number; layout: FigureLayout; panels: PanelDraft[];
   /** Settings the editor does not show (an API client may set them); a re-save keeps them. */
   kept: { schemaVersion?: 2; gutter?: number; sequential?: string; diverging?: string };
 };
 const DRAFT_KEYS = [
   "title", "axisMode", "palette", "fontSize", "grid", "pointRendering", "labelStyle", "fontFamily", "categoryCounts",
-  "provenanceOnFigure", "fitTable", "labelTitle", "canvas", "count", "layout", "panels", "kept",
+  "provenanceOnFigure", "chartNotes", "fitTable", "labelTitle", "canvas", "count", "layout", "panels", "kept",
 ] as const;
 
 const grid = (rows: number, cols: number): FigureLayout => ({ kind: "grid", rows, cols, mosaic: null });
@@ -66,7 +66,7 @@ const pad = (panels: PanelDraft[]) => [...panels, ...Array.from({ length: MAX_PA
 export function emptyDraft(): FigureDraft {
   return {
     title: "", axisMode: "independent", palette: "blue_teal", fontSize: 10, grid: true, pointRendering: "auto",
-    labelStyle: "upper", labelTitle: true, canvas: { ...DEFAULT_CANVAS }, fontFamily: "DejaVu Sans", categoryCounts: true, provenanceOnFigure: false, fitTable: "panel",
+    labelStyle: "upper", labelTitle: true, canvas: { ...DEFAULT_CANVAS }, fontFamily: "DejaVu Sans", categoryCounts: true, provenanceOnFigure: false, chartNotes: true, fitTable: "panel",
     count: 1, layout: ARRANGEMENTS[1]![0]!, panels: pad([]), kept: {},
   };
 }
@@ -104,7 +104,8 @@ export function draftFromSpec(spec: FigureBoardSpec | FigureSpec): FigureDraft {
     title: figure.title, axisMode: figure.axisMode, palette, fontSize: figure.fontSize, grid: figure.gridVisible,
     pointRendering: figure.pointRendering, labelStyle: figure.layout.labelStyle, labelTitle: figure.layout.labelTitle ?? true,
     canvas: { ...figure.canvas }, fontFamily: figure.fontFamily,
-    categoryCounts: figure.categoryCounts, provenanceOnFigure: figure.provenanceOnFigure, fitTable: figure.fitTable ?? "panel", count: figure.panels.length,
+    categoryCounts: figure.categoryCounts, provenanceOnFigure: figure.provenanceOnFigure, chartNotes: figure.chartNotes ?? false,
+    fitTable: figure.fitTable ?? "panel", count: figure.panels.length,
     layout: { kind: figure.layout.kind, rows: figure.layout.rows, cols: figure.layout.cols, mosaic,
       ...(figure.layout.columnRatios && { columnRatios: figure.layout.columnRatios }), ...(figure.layout.rowRatios && { rowRatios: figure.layout.rowRatios }) },
     panels: pad(figure.panels.map((panel) => {
@@ -126,7 +127,7 @@ export function specFromDraft(draft: FigureDraft): FigureBoardSpec | FigureSpec 
   const figure = completeFigure({
     schemaVersion: 2, title: draft.title, fontSize: draft.fontSize, gridVisible: draft.grid,
     axisMode: draft.axisMode, pointRendering: draft.pointRendering, fontFamily: draft.fontFamily,
-    categoryCounts: draft.categoryCounts, provenanceOnFigure: draft.provenanceOnFigure, fitTable: draft.fitTable,
+    categoryCounts: draft.categoryCounts, provenanceOnFigure: draft.provenanceOnFigure, chartNotes: draft.chartNotes, fitTable: draft.fitTable,
     canvas: draft.canvas,
     layout: { ...draft.layout, labelStyle: draft.labelStyle, labelTitle: draft.labelTitle, ...(draft.kept.gutter === undefined ? {} : { gutter: draft.kept.gutter }) },
     palette: {
@@ -199,7 +200,8 @@ export function storedDraft(value: unknown): FigureDraft {
   // Only the draft's own fields: an old session object also held its undo stacks and view state.
   const known = Object.fromEntries(DRAFT_KEYS.flatMap((key) => (stored[key] === undefined ? [] : [[key, stored[key]]]))) as Partial<FigureDraft>;
   const { canvas: legacyCanvas, ...kept } = stored.kept ?? {};
-  const restored = { ...emptyDraft(), ...known, kept, canvas: { ...DEFAULT_CANVAS, ...(stored.canvas ?? legacyCanvas) } };
+  // A draft stored before the notes could be drawn may be one of a figure saved without them.
+  const restored = { ...emptyDraft(), chartNotes: false, ...known, kept, canvas: { ...DEFAULT_CANVAS, ...(stored.canvas ?? legacyCanvas) } };
   const count = Math.max(1, Math.min(MAX_PANELS, stored.count ?? 1));
   // Panels stored before layers existed have no `layers`.
   if (stored.panels) return { ...restored, count, panels: pad(stored.panels.slice(0, MAX_PANELS).map((panel) => ({ ...emptyPanel(), ...panel }))) };

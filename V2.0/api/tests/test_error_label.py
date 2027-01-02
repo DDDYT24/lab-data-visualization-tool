@@ -11,9 +11,9 @@ from test_research_charts import prepared_csv
 
 from labviz_api.engine.stats import SUMMARIES, error_label
 from labviz_api.figure_spec import FigureBoardSpec, FigureSpec, as_figure
-from labviz_api.preflight import ERROR_TYPES, SUMMARY_TYPES, inspect_figure
+from labviz_api.preflight import ERROR_TYPES, SUMMARY_TYPES, drawn_size, inspect_figure
 from labviz_api.research_charts import ScientificChartSpec, compute_chart, new_chart_spec
-from labviz_api.research_figure_render import figure_inches, render_board
+from labviz_api.research_figure_render import render_board
 
 ROWS = "\n".join(
     f"{group},{dose},s{group}{dose}{i},{4 + 3 * i + 5 * (group == 'Treated')},mV"
@@ -41,7 +41,7 @@ def chart(kind: str, *, new: bool = True, **options: Any) -> dict[str, Any]:
 def warnings(artifacts: dict[str, bytes], spec: FigureSpec) -> list[str]:
     labels = [panel.label for panel in spec.panels]
     report = inspect_figure(
-        native=figure_inches(spec),
+        native=drawn_size(artifacts["svg"]),
         labels=labels,
         plans={label: planned(artifacts, label) for label in labels},
         sources={},
@@ -100,6 +100,22 @@ def test_a_figure_of_new_default_charts_has_no_warning_and_no_collision(
             x, y, across, down = other["box"]
             apart = x >= left + width or x + across <= left or y >= top + height or y + down <= top
             assert apart, (name["panel"], other["kind"], other["panel"])
+
+
+@pytest.mark.parametrize("locale", ["en", "zh"])
+def test_the_notes_of_a_chart_name_its_error_bars_once(locale: str) -> None:
+    kinds = ["grouped_strip", "factor_bar"]
+    spec = FigureSpec.model_validate(
+        figure(
+            ["c"], "AB", layout={"cols": 2}, canvas={"sizePreset": "journal_89"}, chartNotes=True
+        )
+    )
+    artifacts = render([chart(kind, locale=locale) for kind in kinds], spec)
+    for label in "AB":
+        assert x_title(artifacts, label) == ""
+        assert SD[locale] in planned(artifacts, label)["disclosures"]
+    assert artifacts["svg"].decode().count(f">{SD[locale]}<") == 2
+    assert warnings(artifacts, spec) == []
 
 
 @pytest.mark.parametrize("key", SUMMARY_TYPES)
