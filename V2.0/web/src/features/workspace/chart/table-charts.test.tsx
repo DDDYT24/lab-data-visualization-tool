@@ -102,9 +102,9 @@ it("shows the supplied risk counts and requests a fresh plan when the band chang
   expect(container.querySelector("table")).toBeNull();
   expect(preview).toHaveBeenCalledTimes(1);
   await toggle("95% log-log confidence band");
-  expect(button("Download SVG")).toBeUndefined();
-  await act(async () => button("Preview chart").click());
   expect(preview).toHaveBeenLastCalledWith("project-survival", { cells, locale: "en", confidenceBand: false });
+  expect(preview).toHaveBeenCalledTimes(2);
+  expect(button("Download SVG").disabled).toBe(false);
 });
 
 it("draws again when the unit of time was named while a drawing ran", async () => {
@@ -126,6 +126,36 @@ it("draws again when the unit of time was named while a drawing ran", async () =
   expect(preview).toHaveBeenCalledTimes(2);
   expect(preview).toHaveBeenLastCalledWith("p", { cells, locale: "en", confidenceBand: true, timeUnit: "days" });
   expect(button("Download SVG")).toBeDefined();
+});
+
+it("keeps the drawing of a table that is saved until the new one is there", async () => {
+  let finish = () => {};
+  const chart = { plan: survivalPlan(), logRank: null };
+  const preview = vi.spyOn(researchApi, "survivalChart").mockResolvedValueOnce(chart)
+    .mockImplementationOnce(() => new Promise((resolve) => { finish = () => resolve(chart); }))
+    .mockRejectedValue(new LabVizApiError("Not a number", 422, "table-invalid-number", { row: 2, column: "event" }));
+  const cells = [["time", "event", "group"], ["1", "1", "Drug"]];
+  container = document.createElement("div"); document.body.append(container); root = createRoot(container);
+  const show = (grid: string[][]) => act(async () => root!.render(
+    <NextIntlClientProvider locale="en" messages={en} timeZone="UTC">
+      <QueryClientProvider client={queries()}><ResearchSurvivalChart projectId="p" cells={grid} disabled={false} /></QueryClientProvider>
+    </NextIntlClientProvider>,
+  ));
+  const risk = () => container.querySelector("tbody td")?.textContent;
+  await show(cells);
+  // The saved table is read from the service again: the same cells in another array.
+  await show(cells.map((row) => [...row]));
+  expect(preview).toHaveBeenCalledTimes(2);
+  expect(risk()).toBe("10");
+  expect(container.querySelector('[aria-busy="true"]')).not.toBeNull();
+  expect(button("Download SVG").disabled).toBe(true);
+  await act(async () => finish());
+  expect(container.querySelector('[aria-busy="true"]')).toBeNull();
+  expect(button("Download SVG").disabled).toBe(false);
+  // A drawing of other cells does not stay over a table that cannot be drawn, and is not asked for again.
+  await show([cells[0]!, ["1", "", "Drug"]]);
+  expect(risk()).toBeUndefined();
+  expect(preview).toHaveBeenCalledTimes(3);
 });
 
 it("says what is wrong with an unfinished table only when its chart is asked for", async () => {
@@ -154,7 +184,7 @@ it("keeps matching English and Chinese message keys and names the default interv
   expect(zh.researchTable.survivalMethodNote).toMatch(/默认.*log-log/);
 });
 
-it("requests each chart style from the server and hides a stale preview", async () => {
+it("requests each chart style and direction from the server as soon as it is chosen", async () => {
   const makeChart = vi.spyOn(researchApi, "countChart").mockResolvedValue({
     plan: { schemaVersion: 1, contract: "render-plan-v1", planHash: "abc", panels: [], disclosures: [],
       source: { kind: "contingency", resultSha256: "def", algorithmVersion: "1" },
@@ -201,17 +231,23 @@ it("requests each chart style from the server and hides a stale preview", async 
   expect(load).toHaveBeenCalledWith("project-counts", { cells, locale: "en", style: "stacked" }, "tiff", 1200);
   expect(container.querySelector('[role="alert"]')?.textContent).toBe(en.refusals["tiff-dpi"]);
 
-  const selector = container.querySelector('[role="combobox"]')!;
-  await act(async () => { selector.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 })); });
-  const percent = Array.from(document.querySelectorAll<HTMLElement>('[role="option"]'))
-    .find((option) => option.textContent === "100% stacked bars")!;
-  await act(async () => percent.click());
-  expect(button("Download SVG")).toBeUndefined();
-  await act(async () => button("Preview chart").click());
+  const choose = async (place: number, name: string) => {
+    const selector = container.querySelectorAll('[role="combobox"]')[place]!;
+    await act(async () => { selector.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 })); });
+    const option = Array.from(document.querySelectorAll<HTMLElement>('[role="option"]')).find((item) => item.textContent === name)!;
+    await act(async () => option.click());
+  };
+  await choose(0, "100% stacked bars");
   expect(makeChart).toHaveBeenLastCalledWith("project-counts", { cells, locale: "en", style: "percent_stacked" });
   expect(container.querySelector('[data-testid="count-chart-preview"]')?.textContent).toBe("100% stacked bars");
-  await show([...cells, ["C", "3", "0"]]);
-  expect(container.querySelector('[data-testid="count-chart-preview"]')).toBeNull();
+  // The bars are named by what they stand for.
+  await choose(1, "A, B");
+  expect(makeChart).toHaveBeenLastCalledWith("project-counts", { cells, locale: "en", style: "percent_stacked", bars: "rows" });
+  await choose(1, "First, Second");
+  expect(makeChart).toHaveBeenLastCalledWith("project-counts", { cells, locale: "en", style: "percent_stacked" });
+  const more = [...cells, ["C", "3", "0"]];
+  await show(more);
+  expect(makeChart).toHaveBeenLastCalledWith("project-counts", { cells: more, locale: "en", style: "percent_stacked" });
 });
 
 it.each([
@@ -271,8 +307,6 @@ it.each([
   const option = Array.from(document.querySelectorAll<HTMLElement>('[role="option"]')).find((el) => el.textContent === fisher);
   expect(option).toBeDefined();
   await act(async () => option!.click());
-  expect(container.querySelector('[data-testid="count-chart-preview"]')).toBeNull();
-  await act(async () => button(previewLabel).click());
   expect(JSON.parse(String(fetchChart.mock.lastCall?.[1]?.body)).method).toBe("fisher_exact");
   expect(container.textContent).toContain(fisher);
   expect(container.querySelector('[role="status"]')).toBeNull();

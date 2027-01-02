@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 from itertools import accumulate
-from typing import Any, Literal, Self, cast
+from typing import Any, Literal, Self
 
 from pydantic import Field
 
+from .chart_notes import found_text
 from .engine.stats.methods import METHODS, Inputs
 from .engine.text import Text
 from .plan_ticks import AXIS_NICE_RULE, axis_ticks
@@ -32,19 +33,39 @@ class CountChartRequest(ResearchModel):
 
     #: Absent when empty, so a chart without struck counts is stored as before.
     struck: StruckCells = Field(default_factory=list, exclude_if=lambda value: not value)
+    #: A bar for each row of the table, parted by its columns; absent for a bar for each column.
+    bars: Literal["rows"] | None = Field(default=None, exclude_if=lambda value: value is None)
+    #: The test is told under the chart. Absent in requests stored before 2.9, which do not.
+    notes: Literal["full"] | None = Field(default=None, exclude_if=lambda value: value is None)
 
     def new(self) -> Self:
-        """The request of a chart made now, with today's palette unless it names one."""
+        """The request of a chart made now, as such charts look today unless it says otherwise."""
         if "palette" in self.model_fields_set:
             return self
-        return self.model_copy(update={"palette": NEW_PALETTE})
+        return self.model_copy(update={"palette": NEW_PALETTE, "notes": "full"})
 
 
 def counted(request: CountChartRequest) -> dict[str, Any]:
     """The grid's groups, outcomes and counts by group."""
     grid_request = TableRequest(table_type="contingency", cells=request.cells)
     header = "结果" if request.locale == "zh" else "Outcome"
-    return cast(dict[str, Any], count_table(grid(grid_request), header, request.struck)["table"])
+    table: dict[str, Any] = count_table(grid(grid_request), header, request.struck)["table"]
+    if request.bars is None:
+        return table
+    return {
+        "groups": table["outcomes"],
+        "outcomes": table["groups"],
+        "counts": [list(row) for row in zip(*table["counts"], strict=True)],
+    }
+
+
+def count_test(request: CountChartRequest, analysis: dict[str, Any]) -> str:
+    """The test between the bars with its result, as the line under a new chart tells it."""
+    zh = request.locale == "zh"
+    name = getattr(METHODS[request.method].label, request.locale)
+    if analysis.get("yatesApplied"):
+        name += "（Yates 校正）" if zh else " with Yates's correction"
+    return f"{name}{'：' if zh else ': '}{found_text(analysis, zh)}"
 
 
 def count_chart(request: CountChartRequest) -> dict[str, Any]:
@@ -90,6 +111,7 @@ def count_chart(request: CountChartRequest) -> dict[str, Any]:
     ]
     # Leave headroom above the tallest bar for the count label. Percentage ticks stop at 100%.
     top = 1.12 * maximum
+    x_title = ("分组" if zh else "Group") if request.bars is None else ("结果" if zh else "Outcome")
     ticks = (
         [{"value": value, "label": f"{value}%"} for value in range(0, 101, 20)]
         if percent
@@ -122,7 +144,7 @@ def count_chart(request: CountChartRequest) -> dict[str, Any]:
                         "scale": "category",
                         "domain": [-0.5, len(groups) - 0.5],
                         "ticks": [{"value": i, "label": group} for i, group in enumerate(groups)],
-                        "title": "分组" if zh else "Group",
+                        "title": x_title,
                         "niceRule": None,
                         "grid": False,
                     },
@@ -155,7 +177,10 @@ def count_chart(request: CountChartRequest) -> dict[str, Any]:
                 ],
             }
         ],
-        "disclosures": [getattr(COUNTS_ORDER, request.locale)],
+        "disclosures": [
+            getattr(COUNTS_ORDER, request.locale),
+            *([count_test(request, analysis)] if request.notes else []),
+        ],
     }
     plan["planHash"] = plan_hash(plan)
     return {

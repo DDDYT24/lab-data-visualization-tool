@@ -13,7 +13,7 @@ import { isRefusal } from "@/lib/api/labviz-api";
 import { researchFigureApi } from "@/lib/api/research-figure-api";
 import { twoByTwo } from "@/domain/table-draft";
 import { TiffDownload } from "@/features/workspace/shared/tiff-download";
-import { useFirstDrawing } from "./use-first-drawing";
+import { useDrawing } from "./use-drawing";
 import { useRefusalText } from "@/lib/use-refusal-text";
 
 const formats = ["png", "svg", "pdf"] as const;
@@ -29,6 +29,8 @@ export function ResearchCountChart({ projectId, cells, struck, disabled, fisher,
   const locale = useLocale().startsWith("zh") ? "zh" : "en";
   const refusalText = useRefusalText();
   const [style, setStyle] = useState<CountChartStyle>("stacked");
+  const [bars, setBars] = useState<"rows">();
+  const [tried, setTried] = useState<CountChartInput>();
   const [pending, setPending] = useState<"preview" | "export" | "capture" | null>(null);
   const [captured, setCaptured] = useState<string>();
   const [preview, setPreview] = useState<{ input: CountChartInput; chart: CountChart }>();
@@ -37,20 +39,23 @@ export function ResearchCountChart({ projectId, cells, struck, disabled, fisher,
   const offered = twoByTwo(cells, struck);
   const method = offered && fisher ? "fisher_exact" : undefined;
   const current = (input: CountChartInput) =>
-    input.cells === cells && input.struck === struck && input.style === style && input.locale === locale && input.method === method;
+    input.cells === cells && input.struck === struck && input.style === style && input.bars === bars && input.locale === locale && input.method === method;
   const shown = preview && current(preview.input) ? preview : undefined;
-  const analysis = shown?.chart.analysis;
+  /** What stands on the screen: the drawing before, until the new one is there. */
+  const drawn = shown ?? (problem ? undefined : preview);
+  const analysis = drawn?.chart.analysis;
   const locked = disabled || pending !== null;
   const filled = cells.slice(1).some((row) => row.slice(1).some((cell) => cell.trim()));
 
   async function createPreview(asked = true) {
-    const input: CountChartInput = { cells, style, locale, ...(method && { method }), ...(struck && { struck }) };
+    const input: CountChartInput = { cells, style, locale, ...(bars && { bars }), ...(method && { method }), ...(struck && { struck }) };
     setPending("preview");
     setProblem(undefined);
-    setPreview(undefined);
+    setTried(input);
     try {
       setPreview({ input, chart: await researchApi.countChart(projectId, input) });
     } catch (error) {
+      setPreview(undefined);
       // A table that is not finished is told so when its chart is asked for.
       if (asked || !isRefusal(error)) setProblem({ input, error });
     } finally {
@@ -58,7 +63,8 @@ export function ResearchCountChart({ projectId, cells, struck, disabled, fisher,
     }
   }
 
-  useFirstDrawing(!locked, filled, () => void createPreview(false));
+  useDrawing(!locked && filled && !(tried && current(tried)), () => void createPreview(false));
+  const names = { columns: cells[0]?.slice(1) ?? [], rows: cells.slice(1).map((row) => row[0] ?? "") };
 
   async function capture(input: CountChartInput, planHash: string) {
     setPending("capture");
@@ -98,6 +104,11 @@ export function ResearchCountChart({ projectId, cells, struck, disabled, fisher,
         onChange={(event) => setStyle(event.target.value as CountChartStyle)}>
         {countChartStyles.map((value) => <MenuItem key={value} value={value}>{t(`countStyles.${value}`)}</MenuItem>)}
       </TextField>
+      <TextField select size="small" label={t("countBars")} value={bars ?? "columns"} disabled={locked} sx={{ maxWidth: 240 }}
+        onChange={(event) => setBars(event.target.value === "rows" ? "rows" : undefined)}>
+        {(["columns", "rows"] as const).map((value) => <MenuItem key={value} value={value}>
+          {names[value].map((name) => name.trim()).filter(Boolean).join(locale === "zh" ? "、" : ", ") || t(`countBarsOf.${value}`)}</MenuItem>)}
+      </TextField>
       {offered && <TextField select size="small" label={t("countMethod")} value={method ?? "chi_square"} disabled={locked}
         onChange={(event) => onFisher(event.target.value === "fisher_exact")}>
         <MenuItem value="chi_square">{t("countChiSquare")}</MenuItem>
@@ -107,9 +118,9 @@ export function ResearchCountChart({ projectId, cells, struck, disabled, fisher,
         onClick={() => void createPreview()}>{t(pending === "preview" ? "countComputing" : "countPreview")}</Button>
     </Stack>
     {problem && current(problem.input) && <Alert severity="error">{refusalText(problem.error)}</Alert>}
-    {shown && <>
-      <RenderPlanChart key={shown.chart.plan.planHash} label={t(`countStyles.${style}`)} onSelect={ignoreSelection}
-        plan={shown.chart.plan} selected={noSelection} />
+    {drawn && <Stack spacing={2} aria-busy={!shown} sx={{ opacity: shown ? 1 : 0.5, transition: "opacity 140ms ease", "@media (prefers-reduced-motion: reduce)": { transition: "none" } }}>
+      <RenderPlanChart label={t(`countStyles.${drawn.input.style}`)} onSelect={ignoreSelection}
+        plan={drawn.chart.plan} selected={noSelection} />
       {analysis?.method === "fisher_exact" && <Typography variant="body2">{t("countFisherResult", { p: formatP(analysis.p) })}</Typography>}
       {analysis && analysis.method !== "fisher_exact" && <>
         <Typography variant="body2">{t("countTest", {
@@ -118,16 +129,16 @@ export function ResearchCountChart({ projectId, cells, struck, disabled, fisher,
         {analysis.lowExpectedCounts && <Alert severity="warning" role="status">{analysis.minExpectedCount === undefined
           ? t("countLowExpected") : t("countLowExpectedMinimum", { minimum: formatNumber(analysis.minExpectedCount) })}</Alert>}
       </>}
-      <ChartPreflight queryKey={[projectId, shown.chart.plan.planHash]}
-        load={(signal) => researchApi.tableChartPreflight(projectId, shown.input, signal)} />
+      <ChartPreflight queryKey={[projectId, drawn.chart.plan.planHash]}
+        load={(signal) => researchApi.tableChartPreflight(projectId, drawn.input, signal)} />
       <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: "wrap" }}>
-        <Button variant="outlined" disabled={locked || captured === shown.chart.plan.planHash}
-          onClick={() => void capture(shown.input, shown.chart.plan.planHash)}>
-          {t(captured === shown.chart.plan.planHash ? "countInFigures" : "countUseInFigure")}</Button>
-        <TiffDownload disabled={locked} filename="count-chart.tiff" load={dpi => researchApi.countChartArtifact(projectId, shown.input, "tiff", dpi)} />
-        {formats.map((format) => <Button key={format} disabled={locked} onClick={() => void download(shown.input, format)}>
+        <Button variant="outlined" disabled={locked || !shown || captured === drawn.chart.plan.planHash}
+          onClick={() => void capture(drawn.input, drawn.chart.plan.planHash)}>
+          {t(captured === drawn.chart.plan.planHash ? "countInFigures" : "countUseInFigure")}</Button>
+        <TiffDownload disabled={locked || !shown} filename="count-chart.tiff" load={dpi => researchApi.countChartArtifact(projectId, drawn.input, "tiff", dpi)} />
+        {formats.map((format) => <Button key={format} disabled={locked || !shown} onClick={() => void download(drawn.input, format)}>
           {t("countDownload", { format: format.toUpperCase() })}</Button>)}
       </Stack>
-    </>}
+    </Stack>}
   </Stack>;
 }

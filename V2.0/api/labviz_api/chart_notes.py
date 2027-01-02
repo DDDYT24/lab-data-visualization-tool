@@ -52,7 +52,8 @@ def found_text(found: dict[str, Any], zh: bool) -> str:
         df = found.get("df")
         degrees = df if isinstance(df, list) else [] if df is None else [df]
         within = f"({', '.join(map(digits, degrees))})" if degrees else ""
-        parts.append(f"{statistic['name']}{within} = {digits(statistic['value'])}")
+        name = {"X-squared": "χ²"}.get(statistic["name"], statistic["name"])
+        parts.append(f"{name}{within} = {digits(statistic['value'])}")
     if found.get("p") is not None:
         parts.append(bracket_label(found["p"], "p"))
     return ("，" if zh else ", ").join(parts)

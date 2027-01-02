@@ -78,6 +78,54 @@ def test_a_count_panel_keeps_the_bars_of_its_own_chart(style: Any) -> None:
     assert {mark["label"] for mark in targets} >= {"Control / Alive: 12", "Drug / Dead: 10"}
 
 
+TITANIC = [
+    ["Class", "Died", "Survived"],
+    ["1st", "122", "203"],
+    ["2nd", "167", "118"],
+    ["3rd", "528", "178"],
+    ["Crew", "673", "212"],
+]
+
+
+@pytest.mark.parametrize("bars", [None, "rows"])
+def test_bars_stand_for_the_columns_or_the_rows_of_the_table(bars: Any) -> None:
+    """How many of each class survived: only bars of the rows can say it."""
+    request = CountChartRequest(cells=TITANIC, style="percent_stacked", bars=bars)
+    chart = count_chart(request)
+    panel = chart["plan"]["panels"][0]
+    assert [tick["label"] for tick in panel["axes"]["x"]["ticks"]] == (
+        ["1st", "2nd", "3rd", "Crew"] if bars else ["Died", "Survived"]
+    )
+    first = [round(mark["y1"][0], 1) for mark in panel["marks"]]
+    assert first == ([37.5, 100] if bars else [8.2, 19.4, 54.8, 100])
+    # chisq.test(apply(Titanic, c(1, 4), sum)) in R: X-squared = 190.4, df = 3.
+    assert chart["analysis"]["statistic"]["value"] == pytest.approx(190.4, abs=0.05)
+    rows = count_source(request)["rows"]
+    assert sum(row["values"]["count"] for row in rows) == 2201
+    assert {row["values"]["group"] for row in rows} == set(
+        (row[0] for row in TITANIC[1:]) if bars else TITANIC[0][1:]
+    )
+
+
+@pytest.mark.parametrize(
+    ("method", "locale", "said"),
+    [
+        ("chi_square", "zh", "Pearson 卡方检验：χ²(3) = 190.4，p < 0.0001"),
+        ("chi_square", "en", "Pearson's chi-square test: χ²(3) = 190.4, p < 0.0001"),
+        ("fisher_exact", "en", "Fisher's exact test: p = 0.0692"),
+    ],
+)
+def test_a_new_count_chart_says_its_test_and_a_stored_one_does_not(
+    method: Any, locale: Any, said: str
+) -> None:
+    cells = CELLS if method == "fisher_exact" else TITANIC
+    stored = CountChartRequest(cells=cells, method=method, locale=locale, palette="distinct_12")
+    assert "notes" not in stored.model_dump() and "bars" not in stored.model_dump()
+    assert len(count_chart(stored.new())["plan"]["disclosures"]) == 1
+    asked = CountChartRequest(cells=cells, method=method, locale=locale)
+    assert count_chart(asked.new())["plan"]["disclosures"][1:] == [said]
+
+
 def test_axis_controls_leave_the_counts_above_their_bars() -> None:
     source = count_source(CountChartRequest(cells=CELLS))
     spec = figure(["c"], "A")

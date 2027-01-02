@@ -6,7 +6,7 @@ import { LabelMarkup } from "@/components/common/label-markup";
 
 import { Alert, Button, FormControlLabel, Stack, Switch, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, TextField, Typography } from "@mui/material";
 import { useLocale, useTranslations } from "next-intl";
-import { useRef, useState } from "react";
+import { useState } from "react";
 
 import { RenderPlanChart } from "@/components/common/render-plan-chart";
 import { InfoTip } from "@/components/common/info-tip";
@@ -17,7 +17,7 @@ import { isRefusal } from "@/lib/api/labviz-api";
 import { researchFigureApi } from "@/lib/api/research-figure-api";
 import { tableHasValues } from "@/domain/table-draft";
 import { TiffDownload } from "@/features/workspace/shared/tiff-download";
-import { useFirstDrawing } from "./use-first-drawing";
+import { useDrawing } from "./use-drawing";
 import { useRefusalText } from "@/lib/use-refusal-text";
 
 const formats = ["png", "svg", "pdf"] as const;
@@ -33,7 +33,6 @@ export function ResearchSurvivalChart({ projectId, cells, struck, disabled, onCa
   const [confidenceBand, setConfidenceBand] = useState(true);
   const [showRisk, setShowRisk] = useState(true);
   const [timeUnit, setTimeUnit] = useState("");
-  const named = useRef("");
   const [pending, setPending] = useState<"preview" | "export" | "capture" | null>(null);
   const [captured, setCaptured] = useState<string>();
   const [preview, setPreview] = useState<{ input: SurvivalChartInput; chart: SurvivalChart }>();
@@ -42,38 +41,30 @@ export function ResearchSurvivalChart({ projectId, cells, struck, disabled, onCa
     input.cells === cells && input.struck === struck && input.confidenceBand === confidenceBand && input.locale === locale
     && (input.timeUnit ?? "") === timeUnit;
   const shown = preview && current(preview.input) ? preview : undefined;
+  /** What stands on the screen: the drawing before, until the new one is there. */
+  const drawn = shown ?? (problem ? undefined : preview);
+  const [tried, setTried] = useState<SurvivalChartInput>();
   const locked = disabled || pending !== null;
 
-  /** A unit that was named meanwhile is on no picture yet. */
-  function settle(input: SurvivalChartInput) {
-    setPending(null);
-    if (named.current !== (input.timeUnit ?? "")) void createPreview(true, named.current);
-  }
-
-  async function createPreview(asked = true, unit = timeUnit) {
-    const input: SurvivalChartInput = { cells, confidenceBand, locale, ...(unit && { timeUnit: unit }), ...(struck && { struck }) };
+  async function createPreview(asked = true) {
+    const input: SurvivalChartInput = { cells, confidenceBand, locale, ...(timeUnit && { timeUnit }), ...(struck && { struck }) };
     setPending("preview");
     setProblem(undefined);
-    setPreview(undefined);
+    setTried(input);
     try {
       setPreview({ input, chart: await researchApi.survivalChart(projectId, input) });
     } catch (error) {
+      setPreview(undefined);
       // A table that is not finished is told so when its chart is asked for.
       if (asked || !isRefusal(error)) setProblem({ input, error });
     } finally {
-      settle(input);
+      setPending(null);
     }
   }
 
-  useFirstDrawing(!locked, tableHasValues(cells), () => void createPreview(false));
+  useDrawing(!locked && tableHasValues(cells) && !(tried && current(tried)), () => void createPreview(false));
 
-  function nameUnit(typed: string) {
-    const unit = typed.trim();
-    if (unit === timeUnit) return;
-    setTimeUnit(unit);
-    named.current = unit;
-    if (!locked && tableHasValues(cells)) void createPreview(true, unit);
-  }
+  const nameUnit = (typed: string) => setTimeUnit(typed.trim());
 
   async function capture(input: SurvivalChartInput, planHash: string) {
     setPending("capture");
@@ -85,7 +76,7 @@ export function ResearchSurvivalChart({ projectId, cells, struck, disabled, onCa
     } catch (error) {
       setProblem({ input, error });
     } finally {
-      settle(input);
+      setPending(null);
     }
   }
 
@@ -103,12 +94,12 @@ export function ResearchSurvivalChart({ projectId, cells, struck, disabled, onCa
     } catch (error) {
       setProblem({ input, error });
     } finally {
-      settle(input);
+      setPending(null);
     }
   }
 
-  const test = shown?.chart.logRank;
-  const survival = shown?.chart.analysis;
+  const test = drawn?.chart.logRank;
+  const survival = drawn?.chart.analysis;
   const medianValue = (value: number | null) => value === null ? t("survivalNotReached") : formatNumber(value);
   return <Stack spacing={2}>
     <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: "wrap", alignItems: "center" }}>
@@ -124,14 +115,14 @@ export function ResearchSurvivalChart({ projectId, cells, struck, disabled, onCa
         onClick={() => void createPreview()}>{t(pending === "preview" ? "countComputing" : "countPreview")}</Button>
     </Stack>
     {problem && current(problem.input) && <Alert severity="error">{refusalText(problem.error)}</Alert>}
-    {shown && <>
-      <RenderPlanChart key={shown.chart.plan.planHash} label={t("survivalMethod")} onSelect={ignoreSelection}
-        plan={shown.chart.plan} selected={noSelection} />
-      {showRisk && <RiskTable plan={shown.chart.plan} />}
+    {drawn && <Stack spacing={2} aria-busy={!shown} sx={{ opacity: shown ? 1 : 0.5, transition: "opacity 140ms ease", "@media (prefers-reduced-motion: reduce)": { transition: "none" } }}>
+      <RenderPlanChart label={t("survivalMethod")} onSelect={ignoreSelection}
+        plan={drawn.chart.plan} selected={noSelection} />
+      {showRisk && <RiskTable plan={drawn.chart.plan} />}
       {test && <Typography variant="body2">{t("survivalTest", {
         df: test.df, statistic: formatNumber(test.statistic.value), p: test.pText,
       })}</Typography>}
-      {shown.chart.logRankRefusal && <Alert severity="info">{refusalText(shown.chart.logRankRefusal)}</Alert>}
+      {drawn.chart.logRankRefusal && <Alert severity="info">{refusalText(drawn.chart.logRankRefusal)}</Alert>}
       {survival && <TableContainer>
         <Table size="small" aria-label={t("survivalMedian")} sx={{ fontVariantNumeric: "tabular-nums" }}>
           <TableHead><TableRow>
@@ -147,16 +138,16 @@ export function ResearchSurvivalChart({ projectId, cells, struck, disabled, onCa
           </TableRow>)}</TableBody>
         </Table>
       </TableContainer>}
-      <ChartPreflight queryKey={[projectId, shown.chart.plan.planHash]}
-        load={(signal) => researchApi.tableChartPreflight(projectId, { ...shown.input, tableType: "survival" }, signal)} />
+      <ChartPreflight queryKey={[projectId, drawn.chart.plan.planHash]}
+        load={(signal) => researchApi.tableChartPreflight(projectId, { ...drawn.input, tableType: "survival" }, signal)} />
       <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: "wrap" }}>
-        <Button variant="outlined" disabled={locked || captured === shown.chart.plan.planHash}
-          onClick={() => void capture(shown.input, shown.chart.plan.planHash)}>
-          {t(captured === shown.chart.plan.planHash ? "countInFigures" : "countUseInFigure")}</Button>
-        <TiffDownload disabled={locked} filename="survival-chart.tiff" load={dpi => researchApi.survivalChartArtifact(projectId, shown.input, "tiff", dpi)} />
-        {formats.map((format) => <Button key={format} disabled={locked} onClick={() => void download(shown.input, format)}>
+        <Button variant="outlined" disabled={locked || !shown || captured === drawn.chart.plan.planHash}
+          onClick={() => void capture(drawn.input, drawn.chart.plan.planHash)}>
+          {t(captured === drawn.chart.plan.planHash ? "countInFigures" : "countUseInFigure")}</Button>
+        <TiffDownload disabled={locked || !shown} filename="survival-chart.tiff" load={dpi => researchApi.survivalChartArtifact(projectId, drawn.input, "tiff", dpi)} />
+        {formats.map((format) => <Button key={format} disabled={locked || !shown} onClick={() => void download(drawn.input, format)}>
           {t("countDownload", { format: format.toUpperCase() })}</Button>)}
       </Stack>
-    </>}
+    </Stack>}
   </Stack>;
 }

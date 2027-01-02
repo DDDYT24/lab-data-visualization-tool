@@ -26,7 +26,10 @@ const countChartSchema = z.object({
 export const countChartStyles = ["stacked", "percent_stacked"] as const;
 export type CountChartStyle = (typeof countChartStyles)[number];
 export type CountChartInput = {
-  cells: string[][]; style: CountChartStyle; locale: "en" | "zh"; method?: "chi_square" | "fisher_exact"; struck?: number[][];
+  cells: string[][]; style: CountChartStyle;
+  /** A bar for each row of the table instead of each column. */
+  bars?: "rows";
+  locale: "en" | "zh"; method?: "chi_square" | "fisher_exact"; struck?: number[][];
 };
 export type CountChart = z.infer<typeof countChartSchema>;
 const survivalChartSchema = z.object({
